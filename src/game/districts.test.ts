@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DISTRICTS, groundAt } from './districts';
 import { NavGrid } from './nav';
+import { STAIRS } from './stairs';
 import { floorUnder, resolveCircleAABB, ridePoint, zipBar, zipSpan } from './rules';
 
 const all = Object.values(DISTRICTS);
@@ -17,7 +18,7 @@ test('cada paso tiene su regreso y se llega a un lugar libre', () => {
   }
 });
 
-for (const d of [DISTRICTS.chapinero, DISTRICTS.monserrate]) test(`todo lo que hay en ${d.name} se alcanza a pie desde la entrada`, () => {
+for (const d of all) test(`todo lo que hay en ${d.name} se alcanza a pie desde la entrada`, () => {
   const nav = new NavGrid(d.obstacles);
   const from = d.passages[0].arrive;
   const field = nav.field(from.x, 0, from.z);
@@ -25,22 +26,27 @@ for (const d of [DISTRICTS.chapinero, DISTRICTS.monserrate]) test(`todo lo que h
     ...d.loot.map((l): [string, number, number, number] => [l.id, l.x, l.z, l.y ?? 0]),
     ...d.notes.map((n): [string, number, number, number] => [n.id, n.x, n.z, n.y ?? 0]),
     ...[...d.residents, ...d.ambush, ...(d.crowd ?? [])].map(([t, x, z]): [string, number, number, number] => [`${t} ${x},${z}`, x, z, 0]),
-    ...d.flares.map(([x, z]): [string, number, number, number] => ['bengala', x, z, groundAt(d, x, z)]),
+    ...d.flares.map(([x, z]): [string, number, number, number] => [`bengala ${x},${z}`, x, z, groundAt(d, x, z)]),
     ['banco', d.bench.x, d.bench.z, groundAt(d, d.bench.x, d.bench.z)], ['guardia', d.guard.x, d.guard.z, 0],
     ...d.ziplines.flatMap((z): Array<[string, number, number, number]> => [[`${z.id} sale`, z.startX, z.startZ, z.startY], [`${z.id} llega`, z.endX, z.endZ, groundAt(d, z.endX, z.endZ)]]),
   ];
+  const bad: string[] = [];
+  // A estos se llega trepando o por un puente, que el mapa de los enemigos no conoce; el banco es un mueble.
+  const climb = new Set(['ropa_gorra', 'ropa_chaleco', 'note_azoteas', ...(d.id === 'centro' ? ['banco'] : [])]);
   for (const [name, x, z, y] of spots) {
-    assert.ok(field[NavGrid.cell(x, z)] < 0x3fffffff, `${name} no se alcanza`);
-    if (!/^(errante|chasqueador|bruto|saqueador)/.test(name)) assert.ok(Math.abs(nav.floor(x, z) - y) < 0.1, `${name}: altura ${y}, piso ${nav.floor(x, z)}`);
+    if (climb.has(name)) continue;
+    if (field[NavGrid.cell(x, z)] >= 0x3fffffff) bad.push(`${name} no se alcanza`);
+    else if (!/^(errante|chasqueador|bruto|saqueador)/.test(name) && Math.abs(nav.floor(x, z) - y) >= 0.1) bad.push(`${name}: altura ${y}, piso ${nav.floor(x, z)}`);
   }
+  assert.deepEqual(bad, []);
 });
 
-for (const d of [DISTRICTS.chapinero, DISTRICTS.monserrate]) test(`de ${d.name} no se sale por un hueco`, () => {
+for (const d of all) test(`de ${d.name} no se sale por un hueco`, () => {
   const nav = new NavGrid(d.obstacles);
   const { x, z } = d.passages[0].arrive;
   const field = nav.field(x, 0, z);
   for (let a = 0; a < 360; a += 1) {
-    const r = 63;
+    const r = 104.5 / Math.max(Math.abs(Math.cos((a * Math.PI) / 180)), Math.abs(Math.sin((a * Math.PI) / 180)));
     const c = NavGrid.cell(Math.cos((a * Math.PI) / 180) * r, Math.sin((a * Math.PI) / 180) * r);
     assert.ok(field[c] === 0x3fffffff, `fuga hacia ${a}°`);
   }
@@ -80,9 +86,19 @@ test('colgado de la tirolesa no se choca con nada', () => {
   }
 });
 
+test('por la tabla se cruza el callejón de azotea en azotea', () => {
+  const d = DISTRICTS.centro;
+  let y = 3.5;
+  for (let x = 42; x < 49; x += 0.1) {
+    const r = resolveCircleAABB(x, 13.4, y, 0.45, d.obstacles);
+    assert.ok(Math.hypot(r.x - x, r.z - 13.4) < 0.01 && r.floorY > 3.4, `se cae en ${x}`);
+    y = r.floorY;
+  }
+});
+
 test('las escaleras tienen escalones de tamaño real', () => {
   for (const d of all) {
-    const steps = d.obstacles.filter((o) => /^(grada|mons_step|roof_step|azo_(step|n|alto_paso)|bas_grada)_/.test(o.id));
+    const steps = d.obstacles.filter((o) => STAIRS.test(o.id));
     assert.ok(steps.length > 10);
     for (const s of steps) {
       const alongX = s.w < s.d;

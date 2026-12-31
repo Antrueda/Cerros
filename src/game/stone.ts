@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 /** Piedra, ladrillo y cal pintados por código: se repiten sin costura y no pesan en la descarga. */
-export type StoneName = 'losa' | 'laja' | 'muro' | 'espiga' | 'cal' | 'liso';
+export type StoneName = 'losa' | 'laja' | 'muro' | 'espiga' | 'cal' | 'sillar' | 'liso';
 
 const S = 512;
 type Rgb = [number, number, number];
@@ -109,6 +109,21 @@ const PAINT: Record<Exclude<StoneName, 'liso'>, Paint> = {
     const c = mix([112, 102, 92], stoneOf(LADRILLO, hash(wrap(oi, n), wrap(oj, n), 53)), joint).map((k) => k * (0.68 + 0.6 * g)) as Rgb;
     return [...c, joint * (0.8 + 0.2 * g)];
   },
+  // Piedra amarilla tallada en bloques trabados, con hollín que escurre de las juntas.
+  sillar: (u, v) => {
+    const rows = 8;
+    const y = v * rows;
+    const j = Math.floor(y);
+    const x = u * 4 + (j % 2) * 0.5;
+    const i = Math.floor(x);
+    const id = hash(wrap(i, 4), j, 91);
+    const g = grain(u, v, 93);
+    const joint = step(0.02, 0.055, Math.min((x - i) * 2, (i + 1 - x) * 2, y - j, j + 1 - y));
+    const soot = Math.max(0, noise(u, v, 24, 97) - 0.6) * 0.5 + step(0.5, 1, noise(u, v, 6, 95)) * 0.14;
+    const tone = 0.9 + id * 0.16;
+    const c = mix([112, 96, 72], [202 * tone, 187 * tone, 156 * tone], joint).map((k) => k * (0.84 + 0.28 * g) * (1 - soot)) as Rgb;
+    return [...c, joint * (0.72 + 0.12 * id + 0.16 * g)];
+  },
   // Pared encalada: chorreaduras de humedad y zonas donde se cayó el pañete.
   cal: (u, v) => {
     const g = grain(u, v, 61);
@@ -149,7 +164,7 @@ function bake(paint: Paint, relief: number): { map: THREE.CanvasTexture; normalM
 }
 
 /** Apagados: el cielo de ceniza no deja nada tan claro como a pleno sol. */
-const TONE = { losa: '#b4afa4', laja: '#a9a498', muro: '#a8988a', espiga: '#b09a94', cal: '#d6d2c8' };
+const TONE = { losa: '#b4afa4', laja: '#a9a498', muro: '#a8988a', espiga: '#b09a94', cal: '#d6d2c8', sillar: '#d6d0c4' };
 
 export function stoneMaterials(names: readonly Exclude<StoneName, 'liso'>[]): Map<string, THREE.MeshStandardMaterial> {
   const out = new Map<string, THREE.MeshStandardMaterial>([['liso', new THREE.MeshStandardMaterial({ name: 'liso', roughness: 0.72 })]]);

@@ -13,8 +13,9 @@ import type {
   ZiplineDef,
 } from './types';
 import * as centro from './worldData';
+import { GROWN_DOORS, GROWN_FLARES, GROWN_INTERIORS, GROWN_LOOT, GROWN_OBSTACLES, GROWN_RESIDENTS, grownZone } from './centroGrande';
 
-export type BuildingStyle = 'colonial' | 'comercial' | 'industrial';
+export type BuildingStyle = 'colonial' | 'comercial' | 'industrial' | 'candelaria';
 interface Bounds { minX: number; maxX: number; minZ: number; maxZ: number }
 
 /** Puerta a otro barrio. `yaw` es hacia dónde mira; se usa desde el lado abierto. */
@@ -42,7 +43,7 @@ export interface DistrictLook {
   /** Color del suelo cuando no es asfalto. */
   ground?: string;
   /** Piso de piedra o ladrillo sobre el monte: x, z, ancho, fondo. */
-  paved?: Array<[x: number, z: number, w: number, d: number, stone: 'laja' | 'espiga']>;
+  paved?: Array<[x: number, z: number, w: number, d: number, stone: 'laja' | 'espiga' | 'losa']>;
   /** Fachadas blancas de marcos rojos contra el risco: pared en x, de z a z, y si es de arcos sobre piedra. */
   houses?: Array<[x: number, from: number, to: number, arcade: boolean]>;
   /** Niebla de más al pie del cerro; se abre al subir. */
@@ -105,41 +106,44 @@ const CENTRO: District = {
   id: 'centro',
   name: 'Centro',
   mapZ: 0,
-  obstacles: centro.WORLD_OBSTACLES,
-  doors: centro.INTERACTIVE_DOORS,
-  interiors: centro.INTERIOR_FLOORS,
+  obstacles: [...centro.WORLD_OBSTACLES, ...GROWN_OBSTACLES],
+  doors: [...centro.INTERACTIVE_DOORS, ...GROWN_DOORS],
+  interiors: [...centro.INTERIOR_FLOORS, ...GROWN_INTERIORS],
   electric: centro.ELECTRIC_HAZARDS,
   toxic: centro.TOXIC_ZONES,
-  loot: centro.LOOT_SEEDS,
+  loot: [...centro.LOOT_SEEDS, ...GROWN_LOOT],
   notes: notesOf('centro'),
   ziplines: zipsOf('centro'),
   passages: [{ to: 'chapinero', label: 'Chapinero', x: -23.42, z: -13.4, yaw: EAST, arrive: { x: -21.6, z: -13.4, camYaw: -EAST } },
     { to: 'monserrate', label: 'Monserrate', x: 0, z: -57.58, y: 6.4, yaw: 0, arrive: { x: 0, z: -54.6, camYaw: Math.PI } }],
-  residents: [['errante', -3.85, -7.4], ['errante', 7.2, -7.5], ['chasqueador', -19, -18.5], ['saqueador', 12.8, -18.5]],
+  residents: [['errante', -3.85, -7.4], ['errante', 7.2, -7.5], ['chasqueador', -19, -18.5], ['saqueador', 14, -21.4], ...GROWN_RESIDENTS],
   ambush: [['errante', 10, -8], ['chasqueador', -11, -12]],
-  flares: [[2.5, -8], [-7.5, -8], [2.5, -15], [-7.5, -15]],
+  flares: [[2.5, -8], [-7.5, -8], [2.5, -17], [-7.5, -15], ...GROWN_FLARES],
   guard: { x: centro.SHELTER_GATE.x - 2.6, z: centro.SHELTER_GATE.z + 2.2 },
   bench: { x: 21, z: -3 },
   tunnel: centro.TUNNEL_BOUNDS,
   water: centro.FLOODED_PARK_BOUNDS,
-  zoneAt: getZoneName,
+  zoneAt: (x, z, y) => grownZone(x, z, y) ?? getZoneName(x, z, y),
   look: {
     styles: {
-      ref_house: 'colonial', cand_b1: 'colonial', cand_b3: 'colonial', cand_b4: 'comercial',
+      ref_house: 'colonial', cand_b1: 'candelaria', cand_b3: 'colonial', cand_b4: 'comercial',
       east_b1: 'industrial', east_b3: 'comercial', plaza_b1: 'comercial', plaza_b2: 'colonial',
+      sv_b1: 'industrial', sv_b2: 'comercial', sv_b3: 'industrial', jus_palacio: 'comercial', lie_palacio: 'comercial',
+      cap_ala_w: 'comercial', cap_ala_e: 'comercial', bar_colegio: 'colonial', sur_b1: 'comercial',
+      lin_wa1: 'industrial', lin_wa2: 'comercial', lin_wa4: 'industrial', lin_wb0: 'comercial', lin_wb3: 'industrial', lin_sb1: 'comercial', lin_sb3: 'industrial', lin_sb6: 'comercial',
+      mus_casa: 'candelaria', emb_w: 'candelaria', emb_e: 'candelaria', emb_s: 'candelaria',
+      ...Object.fromEntries(['lin_ea0', 'lin_ea1', 'lin_ea2', 'lin_ea3', 'lin_ea4', 'lin_nc0', 'lin_nc1'].map((id) => [id, 'candelaria'])),
+      lin_eb0: 'comercial', lin_eb2: 'industrial', lin_na1: 'comercial', lin_na3: 'industrial', lin_nb0: 'comercial',
     },
-    backdrop: [
-      [-54, 4, 12, 13, 13, 'industrial', '#6d4a3c'], [-52, -20, 11, 12, 16, 'comercial', '#8a7d62'], [-50, 26, 13, 12, 10, 'colonial', '#a8643e'],
-      [54, 14, 12, 14, 16, 'industrial', '#70463a'], [55, -14, 12, 13, 13, 'comercial', '#8a7d62'], [50, 36, 12, 12, 10, 'colonial', '#8f4739'],
-      [-22, 46, 14, 10, 13, 'comercial', '#8a7d62'], [0, 48, 13, 10, 16, 'industrial', '#6d4a3c'], [23, 46, 14, 10, 10, 'colonial', '#b58d46'],
-      [-36, -50, 13, 11, 13, 'industrial', '#6d4a3c'], [38, -46, 13, 11, 16, 'colonial', '#8a4a36'],
-    ],
+    backdrop: [],
     trees: [
       [-16, 15, 1.1], [15, 22, 1.3], [19, 10, 1.0], [-12, -42, 1.4], [14, -44, 1.3], [-14, -52, 1.5], [15, -52, 1.5],
       [-30, 8, 1.5], [30, -14, 1.45], [-10, 38, 1.3], [12, 38, 1.2], [-9.8, -8, 0.9], [-28, 1, 1.1], [41, 2, 1.3], [-10, -30, 1.0],
+      [-53.6, 34, 1.2], [-70, -20, 1.4], [-24, 50, 1.3], [24, 52, 1.2], [-25, 88, 1.3], [25, 88, 1.2], [56.6, 20.6, 0.8], [65, 48.2, 1], [-36, -20, 1.1], [30, 41, 1.1],
     ],
-    fires: [[-13, -12.4], [13, 0], [2.4, -30]],
-    lamps: [[-8.8, 4], [8.8, 4], [-8.8, -10], [8.8, -10], [-8.8, -22], [8.8, -22]],
+    paved: [[0, 69.5, 48, 32.4, 'losa'], [45.75, 31, 3.5, 40, 'laja'], [52.5, 29.75, 39, 3.5, 'laja'], [59, 19.5, 10, 9, 'espiga'], [57.6, 41.5, 3.2, 20, 'laja'], [65.6, 48, 12.8, 8, 'laja'], [-63, 25, 17, 18, 'losa']],
+    fires: [[-13, -12.4], [13, 0], [2.4, -30], [-64.6, 22], [-54, -31], [-12, 61], [11, 80], [48.6, 55.4], [61.6, 46.4], [31, 23]],
+    lamps: [[-8.8, 4], [8.8, 4], [-8.8, -10], [8.8, -10], [-8.8, -22], [8.8, -22], [-17, 53], [17, 53], [-22, 68], [22, 78], [-54, 8], [-64.6, -21], [31.6, 30], [49.4, 76]],
     // Andenes a los dos lados de la Séptima, con el bordillo hacia la calzada.
     sidewalks: row(7.5, -30, -3).flatMap((z): Array<[number, number, number]> =>
       z < -3 && z > -23 ? [[-11.2, z, EAST]] : [[-11.2, z, EAST], [11.2, z, -EAST]]),
@@ -148,9 +152,13 @@ const CENTRO: District = {
     drains: [[-8.9, 1.5], [-8.9, -13.5], [8.9, 3], [-8.9, -25]],
     bollards: [6, 4.4, -26, -27.6].flatMap((z): Array<[number, number]> => [[-9.1, z], [9.1, z]]),
     laneDashes: row(8, -31, -6).map((z): [number, number] => [1.2, z]),
-    peaks: [[-52, -84, 38, 30], [0, -104, 48, 34], [46, -82, 40, 32], [82, -52, 38, 26], [-82, -42, 38, 24], [84, -8, 34, 22], [-84, 12, 34, 22]],
+    peaks: [[-52, -96, 38, 30], [0, -112, 48, 34], [46, -96, 40, 32], [112, -52, 42, 30], [122, 20, 44, 34], [118, 80, 40, 28]],
     signs: [
       { x: -15.5, y: 3.05, z: 3.5, yaw: EAST, w: 2.6, text: 'FARMACIA', color: '#2f6b47' },
+      { x: -33.7, y: 3.3, z: 9, yaw: EAST, w: 3, text: 'GALERÍA', color: '#8a5c16' },
+      { x: 44.3, y: 3.05, z: 36.2, yaw: EAST, w: 2.6, text: 'CHICHERÍA', color: '#7c2f28' },
+      { x: 51.7, y: 4.4, z: 66, yaw: -EAST, w: 3.2, text: 'TEATRO COLÓN', color: '#7c2f28' },
+      { x: -61, y: 3.3, z: 12.4, yaw: 0, w: 3.4, text: 'SAN VICTORINO', color: '#9e2420' },
       { x: 14.5, y: 3.05, z: -3, yaw: -EAST, w: 2.6, text: 'TALLER EL DORADO', color: '#8a5c16' },
     ],
   },

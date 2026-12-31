@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { BoxObstacle } from './types';
+import { STAIRS } from './stairs';
 import { stoneMaterials } from './stone';
 import { groundAt, type BuildingStyle as Style, type District, type DistrictLook } from './districts';
 
@@ -13,6 +14,8 @@ export interface CityVisual {
   asphalt: THREE.MeshStandardMaterial;
   /** Manchas y raspones para la pintura de buses y taxis. */
   grime: THREE.Texture;
+  /** Esconde la maleza que de lejos no se distingue. */
+  view(from: THREE.Vector3): void;
   /** Parte del pasto que se dibuja, de 0 a 1. */
   setGrass(share: number): void;
   dispose(): void;
@@ -57,7 +60,7 @@ class Batch {
     }
   }
 
-  private lamp(room: THREE.MeshStandardMaterial) {
+  lamp(room: THREE.MeshStandardMaterial) {
     let m = this.stones.get('interior_luz');
     if (!m) {
       m = room.clone();
@@ -134,8 +137,16 @@ const GLASS = new THREE.Color('#15181b');
 const PINE = new THREE.Color(0.62, 0.72, 0.55);
 const OXIDE = new THREE.Color(1.7, 0.95, 0.6);
 const WHITE = new THREE.Color(1, 1, 1);
+const ROOF = new THREE.Color(0.8, 0.42, 0.3);
+const PLANK = new THREE.Color('#6b4d30');
+const BRONZE = new THREE.Color('#2f352b');
+const SAND = new THREE.Color(0.92, 0.88, 0.8);
+const PALE = new THREE.Color(1.15, 1.1, 1);
+const WOOD = new THREE.Color('#3d2718');
+/** Paredes de La Candelaria: color de la cal y, con ella, el del zócalo y las maderas. */
+const LIME = [['#efe7d6', '#33544a'], ['#c99a4c', '#6b2a24'], ['#f2ead8', '#7a3a2a'], ['#7f9ea3', '#2c363c'], ['#b9694a', '#33483c'], ['#f2ead8', '#35506b']].map((p) => p.map((c) => new THREE.Color(c)));
 /** Hacen sombra los cuerpos; las molduras y ventanas van pegadas a ellos y duplicarían el costo. */
-const SOLID = new Set(['ladrillo', 'concreto', 'corteza', 'hojas', 'pino', 'roca', 'muro', 'laja', 'cal']);
+const SOLID = new Set(['ladrillo', 'concreto', 'corteza', 'hojas', 'pino', 'roca', 'muro', 'laja', 'cal', 'sillar']);
 const _v = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
@@ -251,6 +262,37 @@ function walls(b: Batch, ob: BoxObstacle) {
     return;
   }
   if (ob.id.startsWith('mon_baranda_')) return railing(b, ob);
+  if (ob.id.startsWith('casa_')) {
+    return plaster(b, ob, [0, 1, 2, 3], true);
+  }
+  if (/^bas_ca[pt]_/.test(ob.id) || ob.id === 'cap_friso') {
+    b.box('sillar', ob.x, y + ob.h / 2, ob.z, ob.w, ob.h, ob.d, SAND, 4);
+    if (ob.h > 6) b.box('sillar', ob.x, y + 0.4, ob.z, ob.w + 0.12, 0.8, ob.d + 0.12, PALE, 4);
+    // Molduras corridas arriba, para que el muro no termine en seco.
+    for (const [up, out, h] of [[ob.h - 0.1, 0.5, 0.2], [ob.h - 0.35, 0.25, 0.3], [ob.h * 0.62, 0.14, 0.16]]) if (ob.h > 6 || out > 0.2) b.box('sillar', ob.x, y + up, ob.z, ob.w + out, h, ob.d + out, PALE, 4);
+    if (ob.id === 'bas_cat_arco') cathedralFront(b, ob);
+    return;
+  }
+  if (ob.id.startsWith('cap_col_')) {
+    b.box('sillar', ob.x, y + 0.2, ob.z, 1, 0.4, 1, PALE, 4);
+    b.shape(new THREE.CylinderGeometry(0.36, 0.44, ob.h - 0.8, 14), place(ob.x, y + ob.h / 2, ob.z, 0), PALE, 'sillar');
+    b.box('sillar', ob.x, y + ob.h - 0.2, ob.z, 1.1, 0.4, 1.1, PALE, 4);
+    return;
+  }
+  if (ob.id.startsWith('tabla_')) return b.box('liso', ob.x, y + ob.h / 2, ob.z, ob.w, ob.h, ob.d, PLANK);
+  if (ob.id === 'est_techo') return b.box('liso', ob.x, y + ob.h / 2, ob.z, ob.w, ob.h, ob.d, RED);
+  if (ob.id.startsWith('toldo_')) {
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box('liso', ob.x + sx * (ob.w / 2 - 0.4), y / 2, ob.z + sz * (ob.d / 2 - 0.4), 0.07, y, 0.07, GLASS);
+    b.box('liso', ob.x, y + ob.h / 2, ob.z, ob.w, ob.h, ob.d, new THREE.Color(ob.color));
+    const [w, d] = [ob.w / 2, ob.d / 2];
+    // Faldón: lo que cuelga del borde.
+    for (const s of [-1, 1]) {
+      b.box('liso', ob.x, y - 0.1, ob.z + s * d, ob.w, 0.28, 0.03, new THREE.Color(ob.color));
+      b.box('liso', ob.x + s * w, y - 0.1, ob.z, 0.03, 0.28, ob.d, new THREE.Color(ob.color));
+    }
+    return;
+  }
+  if (ob.id === 'bol_pedestal') return statue(b, ob);
   if (ob.id.startsWith('mon_valla_')) {
     b.box('muro', ob.x, y + ob.h / 2 - 0.06, ob.z, ob.w, ob.h - 0.12, ob.d, WHITE, 2.6);
     b.box('laja', ob.x, y + ob.h - 0.06, ob.z, ob.w + 0.16, 0.12, ob.d + 0.16, WHITE, 3);
@@ -279,7 +321,7 @@ function walls(b: Batch, ob: BoxObstacle) {
     b.box('concreto', ob.x, y + ob.h - 0.09, ob.z, slim(ob.w, 0.8, !alongX), 0.18, slim(ob.d, 0.8, alongX), new THREE.Color(1.15, 0.66, 0.14));
     return;
   }
-  const shop = /^(farm|tall|lib|pas)_/.test(ob.id);
+  const shop = /^(farm|tall|lib|pas|gal|chi|tea)_/.test(ob.id);
   if (ob.id.startsWith('tun_') || ob.kind === 'pillar' || ob.id === 'mons_chapel') {
     b.box('concreto', ob.x, y + ob.h / 2, ob.z, ob.w, ob.h, ob.d, ob.id === 'mons_chapel' ? new THREE.Color(1.9, 1.8, 1.6) : new THREE.Color(0.45, 0.47, 0.46));
     return;
@@ -291,7 +333,7 @@ function walls(b: Batch, ob: BoxObstacle) {
   }
   if (/_front_/.test(ob.id)) {
     // Vitrina del local hacia la calle.
-    const out = ob.id.startsWith('tall_') ? 3 : 1;
+    const out = /^(tall|tea)_/.test(ob.id) ? 3 : 1;
     const f = FACES[out];
     const { sx, sy } = facadeGrid(ob.d, ob.h);
     const cols = Math.max(1, Math.round(ob.d / 2));
@@ -316,7 +358,7 @@ function plants(b: Batch, district: District, rnd: () => number) {
   else for (const [i, [x, z, s]] of district.look.trees.entries()) b.add(i % 2 ? 'CommonTree_3' : 'CommonTree_5', place(x, 0, z, rnd() * 6.28, s * 0.95, s * (i % 2 ? 0.8 : 1), s * 0.95), OLIVE, 'hojas');
   // La maleza crece donde nadie pisa: al pie de muros, barreras y edificios.
   for (const ob of district.obstacles) {
-    if ((ob.y ?? 0) > 0 || /^(grada|mons_step|roof_step|azo_(step|n|alto_paso)|bas_grada)_/.test(ob.id) || /bus|taxi|workbench|wardrobe/.test(ob.kind) || /^(farm_counter|tall_bench|tun_pil|lib_shelf|pas_|bas_)/.test(ob.id)) continue;
+    if ((ob.y ?? 0) > 0 || STAIRS.test(ob.id) || /bus|taxi|workbench|wardrobe/.test(ob.kind) || /^(farm_counter|tall_bench|tun_pil|lib_shelf|pas_|bas_|cap_|cat_|est_|mesa_gal|chi_|tea_)/.test(ob.id)) continue;
     const per = 2 * (ob.w + ob.d);
     const count = Math.min(14, Math.round(per * 0.32));
     for (let i = 0; i < count; i++) {
@@ -336,6 +378,108 @@ function plants(b: Batch, district: District, rnd: () => number) {
       else if (freeSpot(district, x, z, 0.35)) b.add('Bush_Common', place(x, 0, z, rnd() * 6.28, s * 0.7, s * 0.7, s * 0.7), OLIVE, 'hojas');
     }
   }
+}
+
+/** Casa de La Candelaria: cal de color, zócalo, ventanas de reja, balcones y alero de teja. */
+function plaster(b: Batch, ob: { x: number; z: number; w: number; d: number; h: number }, faces: number[], flat = false) {
+  const rnd = seeded(Math.round(ob.x * 71 + ob.z * 131) + 77);
+  const [lime, trim] = LIME[Math.floor(rnd() * LIME.length)];
+  b.box('cal', ob.x, ob.h / 2, ob.z, ob.w - 0.04, ob.h, ob.d - 0.04, lime, 9);
+  b.box('cal', ob.x, 0.45, ob.z, ob.w + 0.04, 0.9, ob.d + 0.04, trim, 9);
+  const floors = Math.max(1, Math.round(ob.h / 3.4));
+  const tall = ob.h / floors;
+  for (const i of faces) {
+    const { nx, nz, yaw } = FACES[i];
+    const length = nx ? ob.d : ob.w;
+    const bays = Math.max(1, Math.round(length / 2.9));
+    const at = (mat: string, s: number, up: number, out: number, l: number, h: number, t: number, tint: THREE.Color) =>
+      b.box(mat, ob.x + nx * (ob.w / 2 + out) + Math.cos(yaw) * s, up, ob.z + nz * (ob.d / 2 + out) - Math.sin(yaw) * s, nx ? t : l, h, nx ? l : t, tint, 3);
+    for (let f = 0; f < floors; f++) for (let k = 0; k < bays; k++) {
+      const s = ((k + 0.5) / bays - 0.5) * length;
+      const y = f * tall;
+      const lit = rnd() < 0.1;
+      if (lit) b.lamp(b.material('interior'));
+      const door = f ? (k + f) % 2 === 0 : k === Math.floor(bays / 2) && length > 4;
+      if (door) {
+        at('liso', s, y + 1.25, 0.03, 1.5, 2.5, 0.1, trim);
+        at(f && lit ? 'interior_luz' : 'liso', s, y + 1.2, 0.05, 1.2, 2.3, 0.1, f && lit ? WHITE : WOOD);
+        at('liso', s, y + 1.2, 0.07, 0.06, 2.3, 0.1, trim);
+        if (!f) continue;
+        at('liso', s, y + 0.02, 0.4, 2.2, 0.12, 0.8, WOOD);
+        at('liso', s, y + 0.98, 0.76, 2.2, 0.07, 0.07, trim);
+        for (let r = -5; r <= 5; r++) at('liso', s + r * 0.21, y + 0.52, 0.76, 0.035, 0.9, 0.035, trim);
+        for (const e of [-1.07, 1.07]) at('liso', s + e, y + 0.98, 0.4, 0.06, 0.07, 0.76, trim);
+      } else {
+        at('liso', s, y + 1.65, 0.03, 1.25, 1.6, 0.12, trim);
+        at(lit ? 'interior_luz' : 'liso', s, y + 1.65, 0.06, 1, 1.36, 0.1, lit ? WHITE : GLASS);
+        for (const r of [-0.33, 0, 0.33]) at('liso', s + r, y + 1.65, 0.13, 0.04, 1.4, 0.04, trim);
+        at('liso', s, y + 0.82, 0.12, 1.4, 0.1, 0.3, trim);
+      }
+    }
+  }
+  const eave = 0.45;
+  if (flat) {
+    b.box('concreto', ob.x, ob.h - 0.05, ob.z, ob.w, 0.12, ob.d, ROOF, 3);
+    for (const { nx, nz } of FACES) b.box('liso', ob.x + (nx * (ob.w + eave)) / 2, ob.h - 0.02, ob.z + (nz * (ob.d + eave)) / 2, nx ? eave : ob.w + 2 * eave, 0.14, nz ? eave : ob.d, TILE);
+    return;
+  }
+  // Tejado de cuatro aguas.
+  const roof = new THREE.BoxGeometry(ob.w + 2 * eave, 1.5, ob.d + 2 * eave).toNonIndexed();
+  const p = roof.attributes.position;
+  const cut = Math.min(ob.w, ob.d) * 0.45;
+  for (let i = 0; i < p.count; i++) if (p.getY(i) > 0) p.setXYZ(i, Math.sign(p.getX(i)) * (ob.w / 2 - cut), 0.75, Math.sign(p.getZ(i)) * (ob.d / 2 - cut));
+  roof.computeVertexNormals();
+  b.shape(roof, place(ob.x, ob.h + 0.75, ob.z, 0), TILE);
+}
+
+/** Portada de la Catedral: puertas, rosetón, campanarios y cúpulas de las torres. */
+function cathedralFront(b: Batch, arch: BoxObstacle) {
+  const x = arch.x - arch.w / 2;
+  const z = arch.z;
+  const flat = (geo: THREE.BufferGeometry, out: number, up: number, along: number, tint: THREE.Color, mat = 'liso') => b.shape(geo, place(x - out, up, z + along, -Math.PI / 2), tint, mat);
+  // Portal.
+  for (const s of [-1, 1]) b.box('sillar', x - 0.15, 2.9, z + s * 2.05, 0.5, 4.4, 0.5, PALE, 4);
+  b.box('sillar', x - 0.15, 5.3, z, 0.6, 0.5, 5, PALE, 4);
+  flat(new THREE.CircleGeometry(1.5, 28), 0.04, 8.1, 0, PALE, 'sillar');
+  flat(new THREE.CircleGeometry(1.2, 28), 0.06, 8.1, 0, GLASS);
+  for (let i = 0; i < 6; i++) b.shape(new THREE.BoxGeometry(0.07, 2.4, 0.06), new THREE.Matrix4().makeRotationX((i * Math.PI) / 6).setPosition(x - 0.08, 8.1, z), PALE);
+  // Frontón entre las torres.
+  for (const [w, h, out, tint] of [[4.5, 1.9, 0, PALE], [3.6, 1.35, 0.06, SAND]] as const) {
+    const gable = new THREE.Shape([new THREE.Vector2(-w, 0), new THREE.Vector2(w, 0), new THREE.Vector2(0, h)]);
+    b.shape(new THREE.ExtrudeGeometry(gable, { depth: 0.6, bevelEnabled: false }), place(x + 0.6 - out, 11.1 + (1.9 - h) / 3, z, -Math.PI / 2), tint, 'sillar');
+  }
+  for (const s of [-6.4, 6.4]) {
+    const cx = x + 1;
+    for (const f of FACES) {
+      const face = (geo: THREE.BufferGeometry, up: number, out: number, tint: THREE.Color) => b.shape(geo, place(cx + f.nx * (2 + out), up, z + s + f.nz * (2 + out), f.yaw), tint);
+      face(new THREE.PlaneGeometry(1.3, 2.4), 13.4, 0.02, GLASS);
+      face(new THREE.CircleGeometry(0.65, 14, 0, Math.PI), 14.6, 0.02, GLASS);
+      if (f.nx < 0) { face(new THREE.PlaneGeometry(1, 2.2), 7, 0.02, GLASS); face(new THREE.PlaneGeometry(1.5, 3.2), 2.4, 0.02, WOOD); }
+    }
+    for (const [dx, dz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) b.box('sillar', cx + dx * 1.95, 8.5, z + s + dz * 1.95, 0.4, 17, 0.4, PALE, 4);
+    b.shape(new THREE.CylinderGeometry(1.7, 1.9, 1.4, 8), place(cx, 17.7, z + s, 0), SAND, 'sillar');
+    b.shape(new THREE.SphereGeometry(1.75, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), place(cx, 18.3, z + s, 0, 1, 1.15, 1), TILE);
+    b.shape(new THREE.CylinderGeometry(0.3, 0.35, 0.9, 8), place(cx, 20.6, z + s, 0), PALE, 'sillar');
+    b.box('liso', cx, 21.6, z + s, 0.1, 1.3, 0.1, BRONZE);
+    b.box('liso', cx, 21.8, z + s, 0.1, 0.1, 0.7, BRONZE);
+  }
+}
+
+/** Bolívar de bronce, de pie y con capa, sobre su pedestal. */
+function statue(b: Batch, ob: BoxObstacle) {
+  const y = ob.y ?? 0;
+  b.box('sillar', ob.x, y + ob.h / 2, ob.z, ob.w - 0.3, ob.h, ob.d - 0.3, PALE, 4);
+  for (const [up, w] of [[0.15, 0], [ob.h - 0.12, 0.05]]) b.box('sillar', ob.x, y + up, ob.z, ob.w + w, 0.3, ob.d + w, SAND, 4);
+  const top = y + ob.h;
+  const part = (geo: THREE.BufferGeometry, dx: number, up: number, dz: number, tilt = 0) =>
+    b.shape(geo, new THREE.Matrix4().makeRotationZ(tilt).setPosition(ob.x + dx, top + up, ob.z + dz), BRONZE);
+  for (const s of [-1, 1]) part(new THREE.CylinderGeometry(0.15, 0.12, 1.2, 8), s * 0.17, 0.6, s * 0.1);
+  part(new THREE.CylinderGeometry(0.36, 0.27, 0.95, 10), 0, 1.6, 0);
+  part(new THREE.CylinderGeometry(0.4, 0.62, 1.75, 10, 1, true, 1.9, 2.5), 0, 1.2, -0.05);
+  part(new THREE.SphereGeometry(0.2, 10, 8), 0, 2.36, 0.02);
+  part(new THREE.CylinderGeometry(0.09, 0.08, 0.85, 8), 0.4, 1.6, 0.1, 0.35);
+  part(new THREE.CylinderGeometry(0.09, 0.08, 0.85, 8), -0.42, 1.65, 0.1, -0.45);
+  part(new THREE.BoxGeometry(0.05, 1.3, 0.08), 0.56, 0.72, 0.12);
 }
 
 /** Baranda roja de hierro. */
@@ -390,7 +534,6 @@ function hillside(b: Batch, d: District, rnd: () => number) {
   for (const [i, [x, z, s]] of d.look.trees.entries()) b.add(['Pine_5', 'Pine_1', 'Pine_5', 'Pine_4'][i % 4], place(x, groundAt(d, x, z), z, rnd() * 6.28, s, s, s), PINE, 'pino');
   const things = d.obstacles.filter((ob) => !ob.id.startsWith('cerro_'));
   const { paved = [], houses = [] } = d.look;
-  for (const [x, z, w, dd, stone] of paved) b.box(stone, x, groundAt(d, x, z) + 0.02, z, w, 0.04, dd, WHITE, stone === 'laja' ? 3.4 : 2.6);
   for (const [x, from, to, arcade] of houses) house(b, groundAt(d, x * 0.95, (from + to) / 2), x, from, to, arcade);
   const free = (x: number, z: number, m: number) =>
     things.every((ob) => Math.abs(x - ob.x) > ob.w / 2 + m || Math.abs(z - ob.z) > ob.d / 2 + m) &&
@@ -464,7 +607,7 @@ function contactShadows(d: District): THREE.Mesh {
   const col: number[] = [];
   const idx: number[] = [];
   for (const ob of d.obstacles) {
-    if ((ob.y ?? 0) > 0.1 || /_step_|^grada_|^mons_step|^azo_|^cerro/.test(ob.id)) continue;
+    if ((ob.y ?? 0) > 0.1 || STAIRS.test(ob.id) || /^azo_|^cerro/.test(ob.id)) continue;
     const y = groundAt(d, ob.x, ob.z) + 0.034;
     const reach = Math.min(1.1, 0.35 + ob.h * 0.14);
     const [w, l] = [ob.w / 2 - 0.05, ob.d / 2 - 0.05];
@@ -503,6 +646,9 @@ function sway(mat: THREE.MeshStandardMaterial, wind: { value: number }, amount: 
   };
 }
 
+/** Hacia dónde da la cara cada borde, según la letra de su nombre. */
+const EDGE: Record<string, number> = { n: 0, w: 1, s: 2, e: 3 };
+
 export async function loadCity(district: District, maxAnisotropy: number): Promise<CityVisual> {
   const gltf = await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/ciudad.glb`);
   const pieces: Pieces = new Map();
@@ -512,13 +658,14 @@ export async function loadCity(district: District, maxAnisotropy: number): Promi
     pieces.set(node.name, list);
   }
   const rnd = seeded(1538);
-  const stones = stoneMaterials(district.look.pines ? ['laja', 'muro', 'espiga', 'cal'] : ['losa', 'espiga']);
+  const stones = stoneMaterials(district.look.pines ? ['laja', 'muro', 'espiga', 'cal'] : ['losa', 'espiga', 'laja', 'muro', 'cal', 'sillar']);
   const b = new Batch(pieces, stones);
   // Cara que mira al mapa: en el borde es la única que se ve.
   const inner = (x: number, z: number) => (Math.abs(x) > Math.abs(z) ? (x < 0 ? 1 : 3) : z > 0 ? 2 : 0);
   for (const ob of district.obstacles) {
     const edge = ob.id.startsWith('lin_');
-    if (ob.kind === 'building') building(b, ob, district.look.styles[ob.id] ?? 'colonial', edge ? [inner(ob.x, ob.z)] : [0, 1, 2, 3], edge ? inner(ob.x, ob.z) : ob.id === 'ref_house' ? 2 : ob.x < 0 ? 1 : 3, rnd);
+    if (district.look.styles[ob.id] === 'candelaria') plaster(b, ob, edge ? [EDGE[ob.id[4]]] : [0, 1, 2, 3]);
+    else if (ob.kind === 'building') building(b, ob, district.look.styles[ob.id] ?? 'colonial', edge ? [EDGE[ob.id[4]]] : [0, 1, 2, 3], edge ? EDGE[ob.id[4]] : ob.id === 'ref_house' ? 2 : ob.x < 0 ? 1 : 3, rnd);
     else if (CITY_KINDS.has(ob.kind) && !ob.id.startsWith('bus_')) walls(b, ob);
   }
   // Dintel: tapa el hueco entre la puerta y el techo.
@@ -528,6 +675,7 @@ export async function loadCity(district: District, maxAnisotropy: number): Promi
   }
   street(b, district.look, rnd);
   if (district.id === 'centro') b.box('espiga', 0, 0.02, 22, 21.6, 0.04, 18.6, new THREE.Color(0.6, 0.62, 0.6), 2.4);
+  for (const [x, z, w, d, stone] of district.look.paved ?? []) b.box(stone, x, (district.look.pines ? groundAt(district, x, z) : 0) + 0.02, z, w, 0.04, d, WHITE, stone === 'laja' ? 3.4 : stone === 'losa' ? 3 : 2.6);
   plants(b, district, rnd);
 
   const group = new THREE.Group();
@@ -560,6 +708,9 @@ export async function loadCity(district: District, maxAnisotropy: number): Promi
     wind,
     asphalt: b.material('asfalto'),
     grime: b.material('concreto').map!,
+    view(from) {
+      for (const m of group.children as THREE.Mesh[]) if (/pasto|planta|adorno/.test(m.name)) m.visible = m.geometry.boundingSphere ? m.geometry.boundingSphere.distanceToPoint(from) < 32 : true;
+    },
     setGrass(share) {
       const size = pieces.get('Grass_Common_Tall')![0].geometry.index!.count;
       for (const m of group.children as THREE.Mesh[]) if (m.name === 'ciudad_pasto') m.geometry.setDrawRange(0, Math.round((m.geometry.index!.count / size) * share) * size);

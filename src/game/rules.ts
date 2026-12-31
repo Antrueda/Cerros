@@ -108,6 +108,7 @@ export const STORY_NOTES: StoryNoteDef[] = [
     text: 'Las lluvias andinas inundaron el parque. Entre la neblina hay una caja militar con virotes de ballesta y bombas de esporas. No te quedes quieto en el agua.',
     x: 31.2,
     z: -1.8,
+    y: 0.65,
   },
   {
     id: 'note_azoteas',
@@ -129,6 +130,48 @@ export const STORY_NOTES: StoryNoteDef[] = [
     text: '«El Coloso baja de Monserrate cuando la tormenta arrecia. Los chasqueadores primero te agarran, luego muerden... lleva siempre vendajes para frenar el sangrado.»',
     x: -16.8,
     z: -24.2,
+  },
+  {
+    id: 'note_estacion',
+    title: 'Aviso en la taquilla',
+    author: 'Operaria de San Victorino',
+    zone: 'Estación San Victorino',
+    date: '09 Dic · Año 2',
+    text: 'El último articulado llegó sin conductor. Los comerciantes guardaron la mercancía al fondo de la galería y le pusieron candado a todo menos a la oscuridad: algo chasquea entre los mesones.',
+    x: -61,
+    z: 5,
+    y: 0.875,
+  },
+  {
+    id: 'note_plaza',
+    title: 'Pancarta doblada',
+    author: 'Los de la última marcha',
+    zone: 'Capitolio',
+    date: '22 Oct · Año 2',
+    text: 'Pedimos vacunas y nos pusieron vallas. Cuando cayeron las vallas ya no había quién nos oyera. Dejamos la munición de la guardia en el salón, al fondo a la izquierda. Que sirva para algo.',
+    x: 9.4,
+    z: 97.6,
+    y: 1.05,
+  },
+  {
+    id: 'note_patio',
+    title: 'Recado en el patio',
+    author: 'Doña Mercedes',
+    zone: 'La Candelaria',
+    date: '14 Dic · Año 2',
+    text: 'Mijo: ya no baje a la calle. Suba por la escalera del patio, cruce la tabla y coja el cable hasta la Plaza. Si tiene hambre, en el Embudo parece que no hay salida, pero sí hay: siga hasta el fondo.',
+    x: 55.4,
+    z: 16.4,
+  },
+  {
+    id: 'note_teatro',
+    title: 'Programa de mano',
+    author: 'El tramoyista',
+    zone: 'Teatro Colón',
+    date: '30 Dic · Año 2',
+    text: 'Función cancelada. El grandote se quedó dormido frente a la tarima. Lo bueno está detrás de él, a la derecha del escenario. Yo no volví a intentarlo.',
+    x: 54.4,
+    z: 58.8,
   },
   {
     id: 'note_libreria',
@@ -202,6 +245,16 @@ export const STORY_NOTES: StoryNoteDef[] = [
 ];
 
 export const ZIPLINES: ZiplineDef[] = [
+  {
+    id: 'zip_candelaria_plaza',
+    label: 'Tirolesa a la Plaza de Bolívar',
+    startX: 33.5,
+    startY: 3.5,
+    startZ: 27.5,
+    endX: 21.6,
+    endY: 0.2,
+    endZ: 51,
+  },
   {
     id: 'zip_rooftop_shelter',
     label: 'Tirolesa al Refugio',
@@ -1461,7 +1514,7 @@ export function resolveCircleAABB(
     }
   }
 
-  const maxR = 66;
+  const maxR = 130;
   const r = Math.hypot(x, z);
   if (r > maxR) {
     x = (x / r) * maxR;

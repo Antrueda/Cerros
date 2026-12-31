@@ -6,6 +6,8 @@ interface Bucket { mat: Std; cast: boolean; pos: number[]; nor: number[]; uv: nu
 
 export interface MergedWorld {
   group: THREE.Group;
+  /** Manzanas lejanas a la cámara: no hace falta reflejarlas. */
+  away: THREE.Object3D[];
   /** Prepara las manzanas pesadas para verse de lejos. */
   thin(): Promise<void>;
   /** Cambia cada manzana a su versión liviana según lo lejos que esté la cámara. */
@@ -15,6 +17,8 @@ export interface MergedWorld {
 
 /** Desde aquí los detalles de una ventana miden menos que un píxel de celular. */
 const FAR = 38;
+/** Y desde aquí basta el bulto con sus ventanas. */
+const AWAY = 72;
 
 /** Lado de cada manzana en metros: lo que queda a la espalda no se dibuja. */
 const BLOCK = 40;
@@ -138,10 +142,12 @@ export function mergeStatic(root: THREE.Object3D, keep: Iterable<THREE.Object3D>
     m.geometry.dispose();
   }
   root.add(group);
-  const blocks: { mesh: THREE.Mesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry }[] = [];
+  const blocks: { mesh: THREE.Mesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry; away: THREE.BufferGeometry }[] = [];
   let gone = false;
+  const away: THREE.Object3D[] = [];
   return {
     group,
+    away,
     async thin() {
       for (const mesh of [...group.children] as THREE.Mesh[]) {
         if (gone) return;
@@ -149,17 +155,23 @@ export function mergeStatic(root: THREE.Object3D, keep: Iterable<THREE.Object3D>
         if (near.index!.count < 9000) continue;
         near.computeBoundingSphere();
         near.computeBoundingBox();
-        blocks.push({ mesh, near, far: await distant(near, 0.3, 0.06) });
+        const far = await distant(near, 0.3, 0.06);
+        blocks.push({ mesh, near, far, away: await distant(far, 0.35, 0.3) });
         // Un respiro entre manzanas, para no trabar la imagen.
         await new Promise((r) => setTimeout(r));
       }
     },
     view(from) {
-      for (const b of blocks) b.mesh.geometry = b.near.boundingBox!.distanceToPoint(from) > FAR ? b.far : b.near;
+      away.length = 0;
+      for (const b of blocks) {
+        const gap = b.near.boundingBox!.distanceToPoint(from);
+        if (gap > FAR) away.push(b.mesh);
+        b.mesh.geometry = gap > AWAY ? b.away : gap > FAR ? b.far : b.near;
+      }
     },
     dispose() {
       gone = true;
-      for (const b of blocks) { b.near.dispose(); b.far.dispose(); }
+      for (const b of blocks) { b.near.dispose(); b.far.dispose(); b.away.dispose(); }
       for (const m of group.children as THREE.Mesh[]) m.geometry.dispose();
       mats.forEach((m) => m.dispose());
       group.removeFromParent();

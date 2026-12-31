@@ -19,3 +19,6 @@ export function flight(id: string, x: number, z: number, dir: 'x+' | 'x-' | 'z+'
       : { id: `${id}_${k + 1}`, x, z: z + along, w: width, d: depth, h, kind: 'terrace' as const };
   });
 }
+
+/** Nombres de peldaños: nada crece ni se apoya sobre ellos. */
+export const STAIRS = /^(grada|mons_step|roof_step|azo_(step|n|alto_paso)|bas_grada|gr_[a-z]+)_/;

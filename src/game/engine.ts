@@ -916,7 +916,7 @@ export class CerrosGameEngine {
     if (this.renderer.shadowMap.enabled && this.sunLight.castShadow && !this.sunLight.shadow.map) return;
     const seen = this.floorMeshes.length > 0 && !this.district.look.ground && !this.inTunnel && this.camera.position.y < 9;
     this.ground.mirror(this.renderer, this.scene, this.camera, seen ? QUALITY[this.quality].mirror : 0, [
-      ...this.floorMeshes, this.rainLines, this.splashes.points, this.drift.points, this.flashlightCone, this.particleMesh,
+      ...this.merged.flatMap((m) => m.away), ...this.floorMeshes, this.rainLines, this.splashes.points, this.drift.points, this.flashlightCone, this.particleMesh,
     ]);
   }
 
@@ -3543,6 +3543,7 @@ export class CerrosGameEngine {
     this.updateCamera(dt);
     for (const r of this.repeats) r.of.update(r.animated);
     for (const m of this.merged) m.view(this.camera.position);
+    this.city?.view(this.camera.position);
     this.lights.update(this.px, this.py + 1, this.pz, dt);
     this.reflect();
     this.present();

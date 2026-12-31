@@ -1,7 +1,7 @@
 import type { BoxObstacle } from './types';
 
 const CELL = 0.5;
-const HALF = 66;
+const HALF = 106;
 const N = (HALF * 2) / CELL;
 /** Holgura alrededor de los obstáculos: un cuerpo de 0,45 m y algo de aire. */
 const MARGIN = 0.5;
