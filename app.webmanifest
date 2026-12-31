@@ -1,0 +1,11 @@
+{
+  "name": "Cerros de Ceniza",
+  "short_name": "Cerros",
+  "lang": "es",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#111312",
+  "theme_color": "#111312",
+  "icons": [{ "src": "./icono.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }]
+}
