@@ -39,6 +39,8 @@ export interface AvatarState {
   infected?: boolean;
   /** 0..1: aturdido y abierto a un remate. */
   stagger?: number | null;
+  /** Echado hacia atrás por un golpe: 0 empieza, 1 ya se repuso. */
+  recoil?: number | null;
 }
 
 /** De pie y sin hacer nada; los demás personajes solo cambian lo que usan. */
@@ -169,6 +171,12 @@ const _m = new THREE.Matrix4();
 const UP = new THREE.Vector3(0, 1, 0);
 
 /** Aplica un giro del mundo a un hueso sin mover a su padre. */
+/** Sacudida de un golpe: máxima a los 0,04 s, rebote y quietud a los 0,5 s. */
+export function joltCurve(t: number): number {
+  if (t <= 0 || t >= 0.5) return 0;
+  return t < 0.04 ? t / 0.04 : Math.exp(-8 * (t - 0.04)) * Math.cos(9 * (t - 0.04)) * (1 - ((t - 0.04) / 0.46) ** 3);
+}
+
 function rotateWorld(bone: THREE.Object3D, delta: THREE.Quaternion) {
   bone.parent!.getWorldQuaternion(_q2);
   const world = bone.getWorldQuaternion(new THREE.Quaternion()).premultiply(delta);
@@ -544,6 +552,14 @@ export class PlayerAvatar {
   }
 
   /** Coloca una capa en un punto exacto del clip: el motor manda en la duración de la acción. */
+  private jolt = { x: 0, z: 0, power: 0, t: 1 };
+
+  /** Sacudida del torso hacia (x, z), en el mundo. */
+  flinch(x: number, z: number, power: number) {
+    const d = Math.hypot(x, z) || 1;
+    this.jolt = { x: x / d, z: z / d, power, t: 0 };
+  }
+
   private scrub(layer: 'lower' | 'upper', name: string, t: number, from = 0, to = 1) {
     const action = this.play(layer, name, 0.08, 0);
     action.time = action.getClip().duration * Math.min(0.999, from + (to - from) * t);
@@ -565,6 +581,11 @@ export class PlayerAvatar {
         a.setLoop(THREE.LoopOnce, 1);
         a.clampWhenFinished = true;
       });
+      gunGoal = 0;
+    } else if (s.recoil != null) {
+      const p = s.recoil;
+      const back = p < 0.22 ? p / 0.22 : 1 - ((p - 0.22) / 0.78) ** 2;
+      both((l) => this.scrub(l, 'Hit_Knockback', 0.03 + 0.045 * back));
       gunGoal = 0;
     } else if (s.stagger != null) {
       both((l) => this.scrub(l, 'Hit_Chest', s.stagger!));
@@ -638,6 +659,14 @@ export class PlayerAvatar {
       rotateWorld(B.spine_01, _q.setFromAxisAngle(UP, -this.hipYaw));
     }
 
+    if (this.jolt.t < 0.5) {
+      this.jolt.t += dt;
+      // Entra de golpe y se devuelve con un rebote.
+      const k = this.jolt.power * joltCurve(this.jolt.t);
+      const axis = new THREE.Vector3(this.jolt.z, 0, -this.jolt.x);
+      for (const [bone, share] of [[B.spine_01, 0.3], [B.spine_03, 0.45], [B.Head, 0.4]] as const) rotateWorld(bone, _q.setFromAxisAngle(axis, k * share));
+    }
+
     this.gunDir.lerp(_a.set(s.gunDir.x, s.gunDir.y, s.gunDir.z), 1 - Math.exp(-(s.gunRaised ? 40 : 12) * dt)).normalize();
     // Antes de colocar el arma, para que siga a la mano ya corregida.
     if (s.vault) this.climb(s.vault);
@@ -649,7 +678,7 @@ export class PlayerAvatar {
     }
     if (s.zipline) this.hangFrom();
 
-    const free = !s.dead && s.stagger == null && !s.roll && s.vault === null && !s.slide;
+    const free = !s.dead && s.stagger == null && s.recoil == null && !s.roll && s.vault === null && !s.slide;
     this.gaze = damp(this.gaze, free ? (s.infected ? 0.7 : 0.55 + 0.35 * this.aimBlend) : 0, 10, dt);
     if (this.gaze > 0.02) {
       // La cabeza mira al frente, o al blanco cuando apunta.

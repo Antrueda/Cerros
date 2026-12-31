@@ -1489,3 +1489,16 @@ export function getZoneName(x: number, z: number, y = 0): string {
 export function acquireAttackToken(activeTokens: number, maxTokens = 3): boolean {
   return activeTokens < maxTokens;
 }
+
+/** Punto de cada animación en que el arma pasa por el blanco. */
+const CONTACT = [0.55, 0.45, 0.28];
+
+/** Segundos entre pulsar y pegar: las armas pesadas tardan más. */
+export const swingContact = (cooldown: number) => Math.min(0.2, Math.max(0.11, cooldown * 0.36));
+
+/** Avance de la animación: sube rápido hasta el contacto y usa el resto en recuperarse. */
+export function swingPose(t: number, cooldown: number, step: number): number {
+  const at = swingContact(cooldown);
+  const c = CONTACT[step - 1] ?? CONTACT[0];
+  return t < at ? (t / at) * c : c + (1 - c) * Math.min(1, (t - at) / (cooldown - at));
+}

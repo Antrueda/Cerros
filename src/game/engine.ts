@@ -70,6 +70,8 @@ import {
   resolveCircleAABB,
   ridePoint,
   roofObstacle,
+  swingContact,
+  swingPose,
   shouldDisarmOnHit,
   SKILL_TREE,
   WEAPON_META,
@@ -181,6 +183,11 @@ interface EnemyEntity {
   burnTimer: number;
   koTimer: number;
   fromWave: boolean;
+  /** Empujón del último golpe, en m/s: se gasta deslizándose. */
+  shoveX: number;
+  shoveZ: number;
+  /** Quedó sin postura: se tambalea en vez de solo acusar el golpe. */
+  dazed: boolean;
 }
 
 interface WorldCallout {
@@ -267,6 +274,7 @@ const _v3 = new THREE.Vector3();
 const _proj = new THREE.Vector3();
 const _mat4 = new THREE.Matrix4();
 const _quat = new THREE.Quaternion();
+const _drop = new THREE.Quaternion();
 const _scale = new THREE.Vector3();
 const _parentQuat = new THREE.Quaternion();
 const _camGoal = new THREE.Vector3();
@@ -320,8 +328,6 @@ export class CerrosGameEngine {
   private flashlightOn = true;
 
   // Melee slash trail visual arc & Build Mode ghost preview
-  private slashArcMesh: THREE.Mesh;
-  private slashArcTimer = 0;
   private buildGhost: THREE.Mesh;
   private buildMode = false;
   private buildPiece: BuildPieceId = 'barricade';
@@ -399,6 +405,10 @@ export class CerrosGameEngine {
   private attackCooldown = 0;
   private meleeAnimTimer = 0;
   private meleeAnimDur = 0.32;
+  /** Golpe en camino: pega cuando el arma llega, no al pulsar. */
+  private swing: { t: number; contact: number; stats: ReturnType<typeof getEffectiveWeaponStats> } | null = null;
+  private kickYaw = 0;
+  private kickRoll = 0;
   private meleeComboStep = 0;
   private meleeComboReset = 0;
   private parryTimer = 0;
@@ -672,20 +682,6 @@ export class CerrosGameEngine {
     }
 
     // Melee Slash Trail Arc
-    this.slashArcMesh = new THREE.Mesh(
-      new THREE.RingGeometry(1.38, 1.88, 24, 1, -Math.PI * 0.42, Math.PI * 0.84),
-      new THREE.MeshBasicMaterial({
-        color: 0xffd27a,
-        transparent: true,
-        opacity: 0.48,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      })
-    );
-    this.slashArcMesh.rotation.x = -Math.PI / 2;
-    this.slashArcMesh.visible = false;
-    this.scene.add(this.slashArcMesh);
 
     // Free-placement Build Mode Ghost Preview
     this.buildGhost = new THREE.Mesh(
@@ -741,7 +737,7 @@ export class CerrosGameEngine {
     this.scene.add(this.tracerLine);
 
     // Zero-GC Instanced Particle Pool
-    const pGeo = new THREE.BoxGeometry(0.14, 0.14, 0.14);
+    const pGeo = new THREE.IcosahedronGeometry(0.055, 0);
     const pMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     this.particleMesh = new THREE.InstancedMesh(pGeo, pMat, this.particleCount);
     this.particleMesh.frustumCulled = false;
@@ -1720,6 +1716,7 @@ export class CerrosGameEngine {
       this.grabProgress = 0;
       this.grabTimer = 0;
       e.state = 'stagger';
+      e.dazed = true;
       e.stateTimer = 2.0;
       e.posture = e.maxPosture;
       this.spawnBurst(e.x, e.y + 1.2, e.z, 0xffd27a, 12, 4.0);
@@ -2186,6 +2183,9 @@ export class CerrosGameEngine {
       stateTimer: 0,
       attackCooldown: 0.4 + Math.random() * 0.5,
       hitFlash: 0,
+      shoveX: 0,
+      shoveZ: 0,
+      dazed: false,
       walkPhase: Math.random() * 6,
       patrolX: x,
       patrolZ: z,
@@ -2474,90 +2474,134 @@ export class CerrosGameEngine {
       this.attackCooldown = meta.cooldown * 0.9;
       gameAudio.meleeSwing(this.weapon !== 'machete' || this.meleeComboStep === 3);
 
-      // Show dynamic 3D slash trail arc!
-      this.slashArcTimer = 0.16;
-      this.slashArcMesh.visible = true;
-      this.slashArcMesh.position.set(this.px, this.py + 1.15, this.pz);
-      this.slashArcMesh.rotation.z = this.pYaw - Math.PI / 2;
-      (this.slashArcMesh.material as THREE.MeshBasicMaterial).color.setHex(
-        this.meleeComboStep === 3 ? 0xe85a38 : this.weapon === 'varilla' ? 0xd9a84c : 0xf4efe3
-      );
-
-      // Forward combat lunge
-      const fwdX = Math.sin(this.pYaw);
-      const fwdZ = Math.cos(this.pYaw);
-      const lunge = resolveCircleAABB(this.px + fwdX * 0.45, this.pz + fwdZ * 0.45, this.py, 0.44, this.activeObstacles);
-      this.px = lunge.x;
-      this.pz = lunge.z;
-
-      let hitAny = false;
-      for (const e of this.enemies) {
-        if (e.state === 'dead') continue;
-        const dx = e.x - this.px;
-        const dz = e.z - this.pz;
-        const dist = Math.hypot(dx, dz);
-        if (dist > meta.range + (e.type === 'bruto' ? 0.55 : 0.25)) continue;
-        const dot = (dx * fwdX + dz * fwdZ) / (dist || 1);
-        if (dot < -0.15) continue;
-
-        hitAny = true;
-        const meleeKey = isMeleeWeapon(this.weapon) ? this.weapon : 'machete';
-        const curDur = this.inventory.weaponDurability[meleeKey];
-        const calc = getMeleeDamage(
-          this.weapon,
-          this.meleeComboStep,
-          this.inventory.meleeLevel,
-          e.state === 'stagger',
-          curDur,
-          this.unlockedSkills.includes('stealth_blade')
-        );
-        e.posture -= calc.postureDamage;
-        if (shouldDisarmOnHit(this.weapon, e.type, e.disarmed, false) && Math.random() < 0.65) {
-          this.disarmRaider(e);
-        }
-        this.damageEnemy(e, calc.damage, false, calc.isCrit, `${calc.damage}${calc.isCrit ? '!' : ''}`);
-
-        // Knockback & posture break stagger
-        const kb = this.weapon !== 'machete' || this.meleeComboStep === 3 ? 1.55 : 0.72;
-        const res = resolveCircleAABB(e.x + (dx / (dist || 1)) * kb, e.z + (dz / (dist || 1)) * kb, e.y, 0.48, this.activeObstacles);
-        e.x = res.x;
-        e.z = res.z;
-        if (e.hp > 0 && e.posture <= 0) {
-          e.state = 'stagger';
-          e.stateTimer = 1.9;
-          e.posture = e.maxPosture;
-          this.addCallout(e.x, e.y + 2.35, e.z, 'ATURDIDO [E]', 'parry');
-        } else if (e.hp > 0) {
-          e.state = 'stagger';
-          e.stateTimer = this.weapon === 'machete' ? 0.26 : 0.52;
-        }
-      }
-      if (hitAny) {
-        const heavy = this.weapon !== 'machete' || this.meleeComboStep === 3;
-        if (isMeleeWeapon(this.weapon)) {
-          const nextDur = drainMeleeDurability(
-            this.inventory.weaponDurability[this.weapon],
-            heavy,
-            this.unlockedSkills.includes('combat_steady')
-          );
-          this.inventory.weaponDurability[this.weapon] = nextDur;
-          if (nextDur === 0) this.showBanner(`¡${WEAPON_META[this.weapon].name} dañada! Repara con [U]`);
-          else if (nextDur <= 24) this.showBanner(`Desgaste alto (${nextDur}%) · Pulsa [U] para reparar`);
-        }
-        if (this.weapon === 'varilla') gameAudio.rebarClang();
-        else gameAudio.meleeHit(heavy);
-        this.hitstopTimer = heavy ? 0.055 : 0.032;
-        this.trauma = Math.min(1, this.trauma + (heavy ? 0.42 : 0.2));
-        this.hitMarker = 0.24;
-        this.hitMarkerCrit = this.meleeComboStep === 3;
-        this.spawnBurst(this.px + fwdX * 1.1, this.py + 1.2, this.pz + fwdZ * 1.1, 0xffd27a, heavy ? 12 : 6, 4.4);
-      }
-      this.alertByNoise(this.px, this.pz, meta.noiseRadius);
+      // Se encara al que está al alcance, para no golpear el aire por unos grados.
+      const foe = this.meleeFoe(meta.range + 0.7);
+      if (foe) this.pYaw = Math.atan2(foe.x - this.px, foe.z - this.pz);
+      const contact = swingContact(meta.cooldown);
+      this.swing = { t: contact, contact, stats: meta };
       this.emitHud();
       return;
     }
 
     if (isRangedWeapon(this.weapon)) this.fireRanged(this.weapon);
+  }
+
+  /** Enemigo más cercano hacia donde mira quien juega. */
+  private meleeFoe(reach: number): EnemyEntity | null {
+    let best: EnemyEntity | null = null;
+    for (const e of this.enemies) {
+      if (e.state === 'dead' || Math.abs(e.y - this.py) > 1.6) continue;
+      const d = Math.hypot(e.x - this.px, e.z - this.pz);
+      if (d > reach || ((e.x - this.px) * Math.sin(this.pYaw) + (e.z - this.pz) * Math.cos(this.pYaw)) / (d || 1) < 0.3) continue;
+      if (!best || d < Math.hypot(best.x - this.px, best.z - this.pz)) best = e;
+    }
+    return best;
+  }
+
+  private stepSwing(dt: number) {
+    const s = this.swing;
+    if (!s) return;
+    if (this.dodgeTimer > 0) {
+      this.swing = null;
+      return;
+    }
+    // El paso adelante acompaña al arma; contra alguien ya cerca no hace falta.
+    const foe = this.meleeFoe(1.05);
+    if (!foe) {
+      const step = (0.45 * Math.min(dt, s.t)) / s.contact;
+      const lunge = resolveCircleAABB(this.px + Math.sin(this.pYaw) * step, this.pz + Math.cos(this.pYaw) * step, this.py, 0.44, this.activeObstacles);
+      this.px = lunge.x;
+      this.pz = lunge.z;
+    }
+    s.t -= dt;
+    if (s.t > 0) return;
+    this.swing = null;
+    this.landMelee(s.stats);
+  }
+
+  private landMelee(meta: ReturnType<typeof getEffectiveWeaponStats>) {
+    const fwdX = Math.sin(this.pYaw);
+    const fwdZ = Math.cos(this.pYaw);
+    const heavy = this.weapon !== 'machete' || this.meleeComboStep === 3;
+    let killed = false;
+    let hitAny = false;
+    for (const e of this.enemies) {
+      if (e.state === 'dead') continue;
+      const dx = e.x - this.px;
+      const dz = e.z - this.pz;
+      const dist = Math.hypot(dx, dz);
+      if (dist > meta.range + (e.type === 'bruto' ? 0.55 : 0.25)) continue;
+      const dot = (dx * fwdX + dz * fwdZ) / (dist || 1);
+      if (dot < -0.15) continue;
+
+      hitAny = true;
+      const meleeKey = isMeleeWeapon(this.weapon) ? this.weapon : 'machete';
+      const curDur = this.inventory.weaponDurability[meleeKey];
+      const calc = getMeleeDamage(
+        this.weapon,
+        this.meleeComboStep,
+        this.inventory.meleeLevel,
+        e.state === 'stagger',
+        curDur,
+        this.unlockedSkills.includes('stealth_blade')
+      );
+      e.posture -= calc.postureDamage;
+      if (shouldDisarmOnHit(this.weapon, e.type, e.disarmed, false) && Math.random() < 0.65) {
+        this.disarmRaider(e);
+      }
+      this.damageEnemy(e, calc.damage, false, calc.isCrit, `${calc.damage}${calc.isCrit ? '!' : ''}`);
+
+      // Knockback & posture break stagger
+      killed ||= e.hp <= 0;
+      this.strike(e, dx / (dist || 1), dz / (dist || 1), heavy ? 1 : 0.55, this.meleeComboStep === 2 ? -1 : 1);
+      if (e.hp > 0 && e.posture <= 0) {
+        e.state = 'stagger';
+        e.dazed = true;
+        e.stateTimer = 1.9;
+        e.posture = e.maxPosture;
+        this.addCallout(e.x, e.y + 2.35, e.z, 'ATURDIDO [E]', 'parry');
+      } else if (e.hp > 0) {
+        e.state = 'stagger';
+        e.dazed = false;
+        e.stateTimer = heavy ? 0.52 : 0.4;
+      }
+    }
+    if (hitAny) {
+      if (isMeleeWeapon(this.weapon)) {
+        const nextDur = drainMeleeDurability(
+          this.inventory.weaponDurability[this.weapon],
+          heavy,
+          this.unlockedSkills.includes('combat_steady')
+        );
+        this.inventory.weaponDurability[this.weapon] = nextDur;
+        if (nextDur === 0) this.showBanner(`¡${WEAPON_META[this.weapon].name} dañada! Repara con [U]`);
+        else if (nextDur <= 24) this.showBanner(`Desgaste alto (${nextDur}%) · Pulsa [U] para reparar`);
+      }
+      gameAudio.impact(heavy ? 1 : 0.6, this.weapon === 'varilla');
+      // Todo se frena un instante en el contacto: ahí se siente el peso.
+      this.hitstopTimer = (heavy ? 0.1 : 0.06) + (killed ? 0.05 : 0);
+      this.trauma = Math.min(1, this.trauma + (heavy ? 0.5 : 0.28));
+      const side = this.meleeComboStep === 2 ? -1 : 1;
+      this.kickYaw = side * (heavy ? 0.03 : 0.016);
+      this.kickRoll = side * (heavy ? 0.035 : 0.018);
+      this.hitMarker = 0.24;
+      this.hitMarkerCrit = this.meleeComboStep === 3;
+    }
+    this.alertByNoise(this.px, this.pz, meta.noiseRadius);
+    this.emitHud();
+  }
+
+  /** Lo que el golpe le hace al cuerpo: empujón, sacudida, sangre hacia donde iba y queja. `side`: por dónde venía el arma. */
+  private strike(e: EnemyEntity, dirX: number, dirZ: number, power: number, side = 0) {
+    const weight = e.type === 'jefe' ? 0.22 : e.type === 'bruto' ? 0.45 : 1;
+    const speed = (3 + 5.5 * power + (e.hp <= 0 ? 2.5 : 0)) * weight;
+    e.shoveX = dirX * speed;
+    e.shoveZ = dirZ * speed;
+    // La sacudida va con el arma: de lado y hacia atrás.
+    e.avatar?.flinch(dirX - dirZ * side * 0.8, dirZ + dirX * side * 0.8, (0.35 + 0.5 * power) * Math.sqrt(weight));
+    this.poseEnemy(e, 0.02);
+    this.spawnBurst(e.x - dirX * 0.2, e.y + 1.3, e.z - dirZ * 0.2, e.type === 'saqueador' ? 0x8f1712 : 0x5b2a16, Math.round(8 + 10 * power), 3.2, { x: dirX * 3.4 - dirZ * side * 2, z: dirZ * 3.4 + dirX * side * 2 });
+    if (e.hp > 0) gameAudio.hurtVoice(e.type);
   }
 
   private startReload() {
@@ -2612,9 +2656,11 @@ export class CerrosGameEngine {
       this.damageEnemy(e, hit.damage, false, hit.head, hit.head ? `CRÍTICO ${hit.damage}` : `${hit.damage}`);
       if (e.posture <= 0 && e.state !== 'dead') {
         e.state = 'stagger';
+        e.dazed = true;
         e.stateTimer = 1.8;
         e.posture = e.maxPosture;
       }
+      this.strike(e, aim.x, aim.z, weapon === 'shotgun' ? Math.min(1, hit.damage / 60) : hit.head ? 0.45 : 0.15);
       this.hitMarker = 0.24;
       this.hitMarkerCrit = hit.head;
     }
@@ -2834,7 +2880,7 @@ export class CerrosGameEngine {
       e.x,
       e.y + 1.25,
       e.z,
-      isCrit ? 0xff6e2b : e.type === 'saqueador' ? 0xbd2620 : e.type === 'jefe' ? 0xff8a24 : 0x6f8735,
+      e.type === 'saqueador' ? 0x8f1712 : 0x5b2a16,
       isCrit ? 18 : 11,
       4.2
     );
@@ -2895,9 +2941,10 @@ export class CerrosGameEngine {
     }
   }
 
-  private spawnBurst(x: number, y: number, z: number, colorHex: number, count: number, speed: number) {
+  private spawnBurst(x: number, y: number, z: number, colorHex: number, count: number, speed: number, push = { x: 0, z: 0 }) {
     for (let i = 0; i < count; i++) {
-      const slot = this.particles[this.particleCursor];
+      const at = this.particleCursor;
+      const slot = this.particles[at];
       this.particleCursor = (this.particleCursor + 1) % this.particleCount;
       slot.active = true;
       slot.x = x;
@@ -2905,14 +2952,14 @@ export class CerrosGameEngine {
       slot.z = z;
       const a = Math.random() * Math.PI * 2;
       const s = speed * (0.4 + Math.random() * 0.7);
-      slot.vx = Math.cos(a) * s;
+      slot.vx = Math.cos(a) * s + push.x;
       slot.vy = 1.2 + Math.random() * speed * 0.85;
-      slot.vz = Math.sin(a) * s;
+      slot.vz = Math.sin(a) * s + push.z;
       slot.life = 0.25 + Math.random() * 0.35;
       slot.maxLife = slot.life;
       slot.scale = 0.65 + Math.random() * 0.75;
       slot.color.setHex(colorHex);
-      this.particleMesh.setColorAt(this.particleCursor, slot.color);
+      this.particleMesh.setColorAt(at, slot.color);
     }
     if (this.particleMesh.instanceColor) this.particleMesh.instanceColor.needsUpdate = true;
   }
@@ -3302,16 +3349,12 @@ export class CerrosGameEngine {
 
     if (this.attackCooldown > 0) this.attackCooldown -= dt;
     if (this.meleeAnimTimer > 0) this.meleeAnimTimer -= dt;
+    this.stepSwing(dt);
     if (this.meleeComboReset > 0) this.meleeComboReset -= dt;
     if (this.parryTimer > 0) this.parryTimer -= dt;
     if (this.parryCooldown > 0) this.parryCooldown -= dt;
     if (this.dodgeCooldown > 0) this.dodgeCooldown -= dt;
     if (this.jumpBuffer > 0) this.jumpBuffer -= dt;
-    if (this.slashArcTimer > 0) {
-      this.slashArcTimer -= dt;
-      if (this.slashArcTimer <= 0) this.slashArcMesh.visible = false;
-      else (this.slashArcMesh.material as THREE.MeshBasicMaterial).opacity = (this.slashArcTimer / 0.16) * 0.48;
-    }
     if (this.statusBannerTimer > 0) {
       this.statusBannerTimer -= dt;
       if (this.statusBannerTimer <= 0) this.statusBanner = null;
@@ -3991,7 +4034,8 @@ export class CerrosGameEngine {
       dead: e.state === 'dead',
       melee,
       vault: e.climb ?? null,
-      stagger: e.state === 'stagger' ? 0.42 + 0.08 * Math.sin(this.simTime * 5) : null,
+      stagger: e.state === 'stagger' && e.dazed ? 0.42 + 0.08 * Math.sin(this.simTime * 5) : null,
+      recoil: e.state === 'stagger' && !e.dazed ? 1 - Math.min(1, Math.max(0, e.stateTimer) / 0.42) : null,
       gunRaised: raised,
       gunDir: raised ? { x: Math.sin(e.yaw) * flat, y: chest, z: Math.cos(e.yaw) * flat } : viewDir(e.yaw + Math.PI, 0.6),
     }, e.mount);
@@ -4045,7 +4089,7 @@ export class CerrosGameEngine {
       gunRaised: raised && this.reloadTimer <= 0,
       gunDir: raised && this.reloadTimer <= 0 ? this.getAimDir() : viewDir(this.pYaw + Math.PI, 0.6),
       reload: this.reloadTimer > 0 ? 1 - this.reloadTimer / getWeaponReloadDuration(this.weapon) : null,
-      melee: this.meleeAnimTimer > 0 ? 1 - this.meleeAnimTimer / this.meleeAnimDur : null,
+      melee: this.meleeAnimTimer > 0 ? swingPose(this.meleeAnimDur - this.meleeAnimTimer, this.meleeAnimDur, this.meleeComboStep) : null,
       meleeStep: this.meleeComboStep,
       execution: this.execTimer > 0 ? 1 - this.execTimer / 0.62 : null,
       vault: this.vaultTimer > 0 ? { ...this.vaultMove!, t: 1 - this.vaultTimer / this.vaultDur } : null,
@@ -4288,6 +4332,7 @@ export class CerrosGameEngine {
           this.traps.splice(i, 1);
           this.damageEnemy(e, 95, false, true, 'TRAMPA');
           e.state = 'stagger';
+          e.dazed = true;
           e.stateTimer = 1.4;
           this.spawnBurst(t.x, this.nav.floor(t.x, t.z) + 0.35, t.z, 0xd4a448, 12, 4.2);
           gameAudio.meleeHit(true);
@@ -4304,6 +4349,16 @@ export class CerrosGameEngine {
 
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
+
+      if (Math.abs(e.shoveX) + Math.abs(e.shoveZ) > 0.05) {
+        const slid = resolveCircleAABB(e.x + e.shoveX * dt, e.z + e.shoveZ * dt, e.y, 0.48, this.activeObstacles);
+        e.x = slid.x;
+        e.z = slid.z;
+        const keep = Math.exp(-7 * dt);
+        e.shoveX *= keep;
+        e.shoveZ *= keep;
+        if (e.state === 'dead') e.rig.root.position.set(e.x, e.rig.root.position.y, e.z);
+      }
 
       if (e.state === 'dead') {
         e.koTimer -= dt;
@@ -4341,8 +4396,8 @@ export class CerrosGameEngine {
         e.hitFlash -= dt;
         for (const m of e.rig.hitMeshes) {
           const mat = m.material as THREE.MeshStandardMaterial;
-          mat.emissive.setHex(0xffffff);
-          mat.emissiveIntensity = 0.85;
+          mat.emissive.setHex(0xc2452a);
+          mat.emissiveIntensity = 0.13;
         }
       } else {
         for (const m of e.rig.hitMeshes) {
@@ -4436,6 +4491,7 @@ export class CerrosGameEngine {
               if (this.parryTimer > 0) {
                 gameAudio.parry();
                 e.state = 'stagger';
+                e.dazed = true;
                 e.stateTimer = 1.9;
                 e.posture = e.maxPosture;
                 e.hasToken = false;
@@ -4554,6 +4610,7 @@ export class CerrosGameEngine {
       this.showBanner('¡Herida abierta! Usa Vendaje [H] para detener el sangrado');
     }
     this.damageFlash = 0.75;
+    this.avatar?.flinch(-Math.sin(this.pYaw), -Math.cos(this.pYaw), 0.4);
     this.trauma = Math.min(1, this.trauma + 0.55);
     this.hitstopTimer = 0.04;
     gameAudio.playerHurt();
@@ -4590,8 +4647,10 @@ export class CerrosGameEngine {
       p.z += p.vz * dt;
       const s = p.scale * (p.life / p.maxLife);
       _v3.set(p.x, p.y, p.z);
-      _scale.setScalar(s);
-      _mat4.compose(_v3, _quat, _scale);
+      // Gotas: se alargan hacia donde van.
+      const speed = Math.hypot(p.vx, p.vy, p.vz);
+      _scale.set(s * 0.7, s * (0.7 + speed * 0.22), s * 0.7);
+      _mat4.compose(_v3, _drop.setFromUnitVectors(_UP, _axisZ.set(p.vx, p.vy, p.vz).divideScalar(speed || 1)), _scale);
       this.particleMesh.setMatrixAt(i, _mat4);
     }
     if (anyChange) this.particleMesh.instanceMatrix.needsUpdate = true;
@@ -4666,7 +4725,9 @@ export class CerrosGameEngine {
 
     const shake = this.trauma * this.trauma * 0.05;
     this.camera.position.set(pivot.x - dir.x * this.camDist, pivot.y - dir.y * this.camDist, pivot.z - dir.z * this.camDist);
-    this.camera.rotation.set(-pitch + (Math.random() - 0.5) * shake, this.camYaw + (Math.random() - 0.5) * shake, 0);
+    this.kickYaw = damp(this.kickYaw, 0, 11, dt);
+    this.kickRoll = damp(this.kickRoll, 0, 9, dt);
+    this.camera.rotation.set(-pitch + (Math.random() - 0.5) * shake, this.camYaw + this.kickYaw + (Math.random() - 0.5) * shake, this.kickRoll);
     this.camera.updateMatrixWorld();
 
     // Nadie tapa la vista cuando la cámara queda encima.

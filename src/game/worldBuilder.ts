@@ -314,8 +314,8 @@ function makeCableCar(line: ZiplineDef, group: THREE.Group): THREE.Group[] {
 /** Lo que se ve del santuario, los puestos y las cruces; los muros son obstáculos del barrio. */
 function makeHilltop(d: District): THREE.Group {
   const g = new THREE.Group();
-  const tile = new THREE.MeshStandardMaterial({ color: 0x6f3524, roughness: 0.86 });
-  const white = new THREE.MeshStandardMaterial({ color: 0xcfc6b2, roughness: 0.85 });
+  const tile = new THREE.MeshStandardMaterial({ color: 0x6b2a20, roughness: 0.86 });
+  const white = new THREE.MeshStandardMaterial({ color: 0xddd6c8, roughness: 0.85 });
   const wood = new THREE.MeshStandardMaterial({ color: 0x4a3322, roughness: 0.85 });
   const gold = new THREE.MeshBasicMaterial({ color: 0xe8c878 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x12100e, roughness: 0.9 });
@@ -335,15 +335,21 @@ function makeHilltop(d: District): THREE.Group {
   add(new THREE.ExtrudeGeometry(gable, { depth: 18.6, bevelEnabled: false }), [white, tile] as unknown as THREE.Material, 8, 20.3, -55.3);
   cross(8, 24.4, -36.8, 1.1, gold);
   // Torre del campanario.
-  add(new THREE.ConeGeometry(2.5, 3.6, 4).rotateY(Math.PI / 4), tile, -0.9, 26.8, -38.4);
-  cross(-0.9, 28.5, -38.4, 1, gold);
+  for (const [y, w, h] of [[25, 3.3, 0.25], [26.2, 2.3, 2.2], [27.4, 2.6, 0.22], [28.3, 1.5, 1.7], [29.2, 1.8, 0.18]]) add(new THREE.BoxGeometry(w, h, w), h < 0.3 ? tile : white, -0.9, y, -38.4);
+  add(new THREE.ConeGeometry(1.05, 2.2, 4).rotateY(Math.PI / 4), white, -0.9, 30.4, -38.4);
+  cross(-0.9, 31.4, -38.4, 0.9, gold);
+  for (const [dx, dz, w, dd] of [[0, 1.16, 0.8, 0.04], [1.16, 0, 0.04, 0.8], [-1.16, 0, 0.04, 0.8]]) add(new THREE.BoxGeometry(w, 1.3, dd), dark, -0.9 + dx, 26.2, -38.4 + dz);
   for (const [dx, dz, w, dd] of [[0, 1.51, 1, 0.06], [-1.51, 0, 0.06, 1], [1.51, 0, 0.06, 1]]) add(new THREE.BoxGeometry(w, 2.2, dd), dark, -0.9 + dx, 22.6, -38.4 + dz);
   add(new THREE.BoxGeometry(3.4, 0.24, 3.4), white, -0.9, 20.6, -38.4);
   // Portada: marco de piedra, rosetón y luz de velas adentro.
-  for (const x of [6, 10]) add(new THREE.BoxGeometry(0.5, 3.9, 0.3), tile, x, 13.95, -36.6);
-  add(new THREE.BoxGeometry(4.5, 0.4, 0.3), tile, 8, 15.9, -36.6);
-  add(new THREE.CircleGeometry(1.1, 20), new THREE.MeshBasicMaterial({ color: 0xc98a3a }), 8, 18.2, -36.66);
-  add(new THREE.TorusGeometry(1.15, 0.12, 6, 24), tile, 8, 18.2, -36.64);
+  const ochre = new THREE.MeshStandardMaterial({ color: 0xb89a68, roughness: 0.85 });
+  for (const x of [6, 10]) add(new THREE.BoxGeometry(0.5, 3.9, 0.3), ochre, x, 13.95, -36.6);
+  add(new THREE.BoxGeometry(4.5, 0.4, 0.3), ochre, 8, 15.9, -36.6);
+  // Encima del pórtico: hilera de ventanas y óculo en el frontón.
+  add(new THREE.BoxGeometry(6.6, 1.7, 0.12), ochre, 8, 18.5, -36.66);
+  for (let i = -2; i <= 2; i++) add(new THREE.BoxGeometry(1, 1.35, 0.06), dark, 8 + i * 1.24, 18.5, -36.58);
+  add(new THREE.CircleGeometry(0.55, 20), dark, 8, 22, -36.62);
+  add(new THREE.TorusGeometry(0.6, 0.1, 6, 24), tile, 8, 22, -36.62);
   add(new THREE.BoxGeometry(7, 4.6, 0.2), wood, 8, 15.2, -54.6);
   cross(8, 14, -54.4, 1.9, gold);
   const wax = new THREE.MeshStandardMaterial({ color: 0xe9dfc4, roughness: 0.7 });
