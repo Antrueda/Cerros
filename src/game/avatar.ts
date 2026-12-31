@@ -84,7 +84,7 @@ interface GunGrip {
 
 const GRIPS: Partial<Record<WeaponId, GunGrip>> = {
   pistol: { hold: [-0.02, -0.1, 0.5], right: [0, 0.0, -0.09], left: [0.07, -0.06, -0.05], leftUnder: false },
-  shotgun: { hold: [0.0, -0.1, 0.3], right: [0, 0.01, -0.09], left: [0.05, -0.02, 0.26], leftUnder: true },
+  shotgun: { hold: [0.0, -0.1, 0.3], right: [0, 0.01, -0.09], left: [0.05, -0.05, 0.32], leftUnder: true },
   ballesta: { hold: [0.0, -0.06, 0.3], right: [0, -0.05, -0.09], left: [0.05, -0.07, 0.2], leftUnder: true },
   // El arco va en la mano izquierda; la derecha queda en la cuerda.
   bow: { hold: [-0.1, -0.02, 0.5], right: [-0.01, 0.0, -0.2], left: [0.02, 0, -0.06], leftUnder: false },

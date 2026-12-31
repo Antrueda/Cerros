@@ -8,6 +8,8 @@ import type {
   GarmentId,
 } from './types';
 
+import { car, transmilenio } from './traffic';
+
 export interface LootNodeSeed {
   id: string;
   /** Prenda mejorada en vez de suministros. */
@@ -82,10 +84,13 @@ export const WORLD_OBSTACLES: BoxObstacle[] = [
   { id: 'cand_crate_1', x: -13.2, z: -1.8, w: 2.2, d: 2.0, h: 1.25, kind: 'crate', climbable: true },
 
   // === AVENIDA SÉPTIMA (Center — Red TransMilenio wreck & Yellow Taxis) ===
-  { id: 'transmilenio_1', x: -4.2, z: -4.5, w: 3.1, d: 11.4, h: 1.55, kind: 'bus', climbable: true },
-  { id: 'transmilenio_2', x: -4.2, z: -13.2, w: 3.1, d: 5.2, h: 1.55, kind: 'bus', climbable: true },
-  { id: 'taxi_1', x: 5.8, z: -2.0, w: 2.1, d: 4.3, h: 1.25, kind: 'taxi', climbable: true },
-  { id: 'taxi_2', x: 3.4, z: -14.8, w: 4.3, d: 2.1, h: 1.25, kind: 'taxi', climbable: true },
+  ...transmilenio('septima', 'dual', -4.2, -6.95, true),
+  car('taxi_1', 'i10', 5.8, -2, 0),
+  car('taxi_2', 'logan', 3.4, -14.8, 1),
+  // Pegado al bus: por él se sube al techo.
+  car('carro_septima', 'logan', -6.75, -3.4, 2, '#7d8488'),
+  car('buseta_taller', 'micruss', 17.4, -13, 2, '#3f6f5c'),
+  car('moto_farmacia', 'moto', -14.6, 6.9, 1, '#2c4f8f'),
   { id: 'jersey_1', x: 0.4, z: 2.8, w: 3.6, d: 0.9, h: 1.05, kind: 'barrier', vaultable: true },
   { id: 'jersey_2', x: 4.8, z: 5.6, w: 3.4, d: 0.9, h: 1.05, kind: 'barrier', vaultable: true },
   { id: 'jersey_3', x: -9.5, z: -2.0, w: 0.9, d: 3.6, h: 1.05, kind: 'barrier', vaultable: true },
@@ -226,6 +231,9 @@ export const LOOT_SEEDS: LootNodeSeed[] = [
   { id: 'loot_11', x: 12.2, z: -21.0, items: { alcohol: 2, cloth: 2, gunpowder: 1 } },
   { id: 'loot_12', x: 0.0, z: -25.0, items: { scrap: 3, gunpowder: 2, herbs: 2, shotgunAmmo: 2 } },
   { id: 'loot_13', x: 17.8, z: 10.5, items: { wood: 2, scrap: 2 } },
+  { id: 'bus_septima_1', x: -3.85, z: -11.9, y: 0.6, items: { cloth: 2, scrap: 1 } },
+  { id: 'bus_septima_2', x: -3.85, z: -3.4, y: 0.6, items: { alcohol: 1, pistolAmmo: 4 } },
+  { id: 'bus_septima_cola', x: -3.85, z: -0.45, y: 0.6, rare: true, items: { cloth: 3, scrap: 3, herbs: 2, shotgunAmmo: 3 } },
   // Hidden Rare Interior & Landmark Caches!
   {
     id: 'loot_farmacia',
@@ -276,7 +284,7 @@ export const LOOT_SEEDS: LootNodeSeed[] = [
   { id: 'ropa_camiseta', garment: 'camiseta', x: 8.6, z: 29.8, items: {} },
   { id: 'ropa_manga_larga', garment: 'manga_larga', x: -18.2, z: 6.0, items: {} },
   { id: 'ropa_pantalon', garment: 'pantalon', x: 17.0, z: -5.6, items: {} },
-  { id: 'ropa_gorra', garment: 'gorra', x: -4.2, z: -8.4, y: 1.55, items: {} },
+  { id: 'ropa_gorra', garment: 'gorra', x: -4.2, z: -8.4, y: 3.03, items: {} },
   { id: 'ropa_chaleco', garment: 'chaleco', x: 10.6, z: -20.3, y: 2.8, items: {} },
   { id: 'ropa_botas', garment: 'botas', x: -16.0, z: -27.5, items: {} },
   { id: 'ropa_tenis', garment: 'tenis', x: 37.5, z: -9.8, items: {} },

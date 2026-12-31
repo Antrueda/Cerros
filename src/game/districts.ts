@@ -1,4 +1,5 @@
 import { STORY_NOTES, ZIPLINES, getZoneName } from './rules';
+import { car, transmilenio } from './traffic';
 import type {
   BoxObstacle,
   DistrictId,
@@ -111,7 +112,7 @@ const CENTRO: District = {
   ziplines: zipsOf('centro'),
   passages: [{ to: 'chapinero', label: 'Chapinero', x: -23.42, z: -13.4, yaw: EAST, arrive: { x: -21.6, z: -13.4, camYaw: -EAST } },
     { to: 'monserrate', label: 'Monserrate', x: 0, z: -57.58, y: 6.4, yaw: 0, arrive: { x: 0, z: -54.6, camYaw: Math.PI } }],
-  residents: [['errante', -5.5, -2.5], ['errante', 7.2, -7.5], ['chasqueador', -19, -18.5], ['saqueador', 12.8, -18.5]],
+  residents: [['errante', -3.85, -7.4], ['errante', 7.2, -7.5], ['chasqueador', -19, -18.5], ['saqueador', 12.8, -18.5]],
   ambush: [['errante', 10, -8], ['chasqueador', -11, -12]],
   flares: [[2.5, -8], [-7.5, -8], [2.5, -15], [-7.5, -15]],
   guard: { x: centro.SHELTER_GATE.x - 2.6, z: centro.SHELTER_GATE.z + 2.2 },
@@ -206,9 +207,10 @@ const CHAPINERO_OBSTACLES: BoxObstacle[] = [
   { id: 'chap_b4', x: 15.5, z: -4.05, w: 8, d: 10.9, h: 10, kind: 'building', color: '#8f4739' },
 
   // Calzada: bus cruzado, taxis y separadores.
-  { id: 'chap_bus', x: 3.6, z: 10.5, w: 3.1, d: 11.4, h: 1.55, kind: 'bus', climbable: true },
-  { id: 'chap_taxi_1', x: -4.2, z: 23.4, w: 2.1, d: 4.3, h: 1.25, kind: 'taxi', climbable: true },
-  { id: 'chap_taxi_2', x: -2.4, z: 0.6, w: 4.3, d: 2.1, h: 1.25, kind: 'taxi', climbable: true },
+  ...transmilenio('chapinero', 'bus', 3.6, 10.5),
+  car('chap_taxi_1', 'logan', -4.2, 23.4, 2),
+  car('chap_taxi_2', 'i10', -2.4, 0.6, 1),
+  car('chap_moto', 'moto', 7.2, 23, 0, '#2c4f8f'),
   { id: 'chap_sep_1', x: 3.4, z: 25.6, w: 3.6, d: 0.9, h: 1.05, kind: 'barrier', vaultable: true },
   { id: 'chap_sep_2', x: -4.2, z: 13.4, w: 3.6, d: 0.9, h: 1.05, kind: 'barrier', vaultable: true },
   { id: 'chap_sep_3', x: 3.8, z: -6.4, w: 3.8, d: 0.9, h: 1.05, kind: 'barrier', vaultable: true },
@@ -216,9 +218,10 @@ const CHAPINERO_OBSTACLES: BoxObstacle[] = [
   { id: 'chap_saco_1', x: -10.6, z: 18, w: 0.95, d: 2.8, h: 1.05, kind: 'barricade', vaultable: true },
 
   // Parqueadero, detrás de la librería.
-  { id: 'parq_taxi_1', x: -30.6, z: 27, w: 4.3, d: 2.1, h: 1.25, kind: 'taxi', climbable: true },
-  { id: 'parq_taxi_2', x: -24, z: 29.6, w: 2.1, d: 4.3, h: 1.25, kind: 'taxi', climbable: true },
-  { id: 'parq_taxi_3', x: -30.8, z: 1.6, w: 4.3, d: 2.1, h: 1.25, kind: 'taxi', climbable: true },
+  car('parq_logan', 'logan', -30.6, 27, 1, '#c9c6bd'),
+  car('parq_i10', 'i10', -24, 29.6, 2, '#2f4f78'),
+  car('parq_moto', 'moto', -26.6, 30.6, 2, '#2c4f8f'),
+  car('parq_rojo', 'i10', -30.8, 1.6, 3, '#7d2a26'),
   { id: 'parq_caja_1', x: -23.4, z: 14.6, w: 2.2, d: 2.2, h: 1.25, kind: 'crate', climbable: true },
   { id: 'parq_caja_2', x: -31.6, z: 17.6, w: 2.4, d: 2.2, h: 1.25, kind: 'crate', climbable: true },
   { id: 'parq_sep_1', x: -26.5, z: 20.8, w: 3.8, d: 0.9, h: 1.05, kind: 'barrier', vaultable: true },
@@ -240,7 +243,8 @@ const CHAPINERO_OBSTACLES: BoxObstacle[] = [
   { id: 'lou_puesto_2', x: 8, z: -25.6, w: 3.4, d: 1.6, h: 1.1, kind: 'crate', vaultable: true },
   { id: 'lou_puesto_3', x: 23.6, z: -14.4, w: 1.6, d: 3.4, h: 1.1, kind: 'crate', vaultable: true },
   { id: 'lou_puesto_4', x: -23.8, z: -15, w: 1.6, d: 3.4, h: 1.1, kind: 'crate', vaultable: true },
-  { id: 'lou_taxi', x: -25.6, z: -29, w: 4.3, d: 2.1, h: 1.25, kind: 'taxi', climbable: true },
+  car('lou_taxi', 'logan', -25.6, -29, 3),
+  car('lou_camion', 'camion', -29.6, -15, 0, '#d3cdbd'),
 
   // Basílica: escalinata, dos torres y nave a la que se entra.
   { id: 'bas_grada_1', x: 0, z: -31.3, w: 10.4, d: 1.4, h: 0.35, kind: 'terrace', climbable: true },
@@ -298,6 +302,8 @@ const CHAPINERO: District = {
   loot: [
     { id: 'chap_1', x: -7.4, z: 28, items: { wood: 2, scrap: 1 } },
     { id: 'chap_2', x: 7.2, z: 19.6, items: { cloth: 2, alcohol: 1 } },
+    { id: 'bus_chap_1', x: 3.2, z: 13.4, y: 0.6, items: { herbs: 1, scrap: 2 } },
+    { id: 'bus_chap_cola', x: 3.2, z: 6.5, y: 0.6, rare: true, items: { gunpowder: 2, pistolAmmo: 6, cloth: 2 } },
     { id: 'chap_3', x: 0.6, z: 5, items: { pistolAmmo: 6, scrap: 1 } },
     { id: 'chap_4', x: -17.4, z: 18, items: { herbs: 2, cloth: 1 } },
     { id: 'chap_5', x: -21.6, z: 24, items: { scrap: 3, gunpowder: 1 } },
@@ -318,7 +324,7 @@ const CHAPINERO: District = {
   ziplines: zipsOf('chapinero'),
   passages: [{ to: 'centro', label: 'Centro · Refugio', x: 0, z: 33.95, yaw: Math.PI, arrive: { x: 0, z: 31, camYaw: 0 } }],
   residents: [
-    ['errante', 0, 14], ['errante', 6.6, -2], ['errante', -28, 23], ['saqueador', 14, 25], ['chasqueador', -11, 12.4],
+    ['errante', 3.2, 9.4], ['errante', 0, 14], ['errante', 6.6, -2], ['errante', -28, 23], ['saqueador', 14, 25], ['chasqueador', -11, 12.4],
     ['errante', 26, 1], ['saqueador', 28, 13], ['errante', -10, -22], ['errante', 6, -16], ['saqueador', -1, -28], ['chasqueador', 24, -30],
     ['chasqueador', 0, -44], ['bruto', 1.6, -50],
   ],
@@ -408,7 +414,10 @@ const MONSERRATE_OBSTACLES: BoxObstacle[] = [
   { id: 'atajo_4', x: 18, z: -27, w: 2, d: 1.6, h: 1.2, y: 9, kind: 'crate', climbable: true },
 
   // Plazoleta y puestos de comida.
-  { id: 'mon_taxi', x: 11, z: 46.6, w: 2, d: 4.4, h: 1.5, kind: 'taxi', climbable: true },
+  car('mon_taxi', 'i10', 11, 46.6, 2),
+  car('mon_buseta', 'micruss', -13.4, 51.4, 1, '#c9c2ae'),
+  car('mon_moto_1', 'moto', 15.2, 45.4, 0, '#2c4f8f'),
+  car('mon_moto_2', 'moto', 16.6, 45.6, 0, '#2c4f8f'),
   { id: 'mon_valla_1', x: 5.4, z: 38.6, w: 3.4, d: 0.7, h: 1, kind: 'barrier', vaultable: true },
   { id: 'mon_valla_2', x: 10.4, z: 34.6, w: 3.4, d: 0.7, h: 1, kind: 'barrier', vaultable: true },
   { id: 'puesto_1', x: 18.4, z: 41, w: 1.1, d: 3, h: 1.05, kind: 'crate', vaultable: true },

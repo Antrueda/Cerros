@@ -377,6 +377,8 @@ export interface SaveGameSnapshot {
   cycleProgress: number;
 }
 
+export type CarModel = 'i10' | 'logan' | 'micruss' | 'camion' | 'moto' | 'bus' | 'dual';
+
 export interface BoxObstacle {
   id: string;
   x: number;
@@ -401,6 +403,10 @@ export interface BoxObstacle {
   vaultable?: boolean;
   climbable?: boolean;
   color?: string;
+  /** Modelo que lo dibuja, hacia dónde mira en cuartos de vuelta y su pintura (sin color, taxi). */
+  car?: { model: CarModel; turn: number; color?: string };
+  /** Franja de vidrio, de una altura a otra: deja pasar las balas, no los cuerpos. */
+  glass?: [number, number];
 }
 
 export interface InteractiveDoorDef {

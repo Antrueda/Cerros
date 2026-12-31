@@ -1,5 +1,6 @@
 import React from 'react';
 import { Volume2, VolumeX } from 'lucide-react';
+import { Credits } from './Credits';
 import { DIFFICULTY_META } from '../game/rules';
 import type { DifficultyId } from '../game/types';
 
@@ -152,6 +153,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           >
             Personalizar personaje
           </button>
+          <Credits className="px-6 py-3 hud-panel hover:bg-[#2a2d28] text-[#f0ede6] font-medium text-sm rounded transition-colors cursor-pointer whitespace-nowrap" />
         </div>
 
         {(bestScore > 0 || bestWave > 1) && (

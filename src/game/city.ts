@@ -445,7 +445,7 @@ export async function loadCity(district: District, maxAnisotropy: number): Promi
   for (const ob of district.obstacles) {
     const edge = ob.id.startsWith('lin_');
     if (ob.kind === 'building') building(b, ob, district.look.styles[ob.id] ?? 'colonial', edge ? [inner(ob.x, ob.z)] : [0, 1, 2, 3], edge ? inner(ob.x, ob.z) : ob.id === 'ref_house' ? 2 : ob.x < 0 ? 1 : 3, rnd);
-    else if (CITY_KINDS.has(ob.kind)) walls(b, ob);
+    else if (CITY_KINDS.has(ob.kind) && !ob.id.startsWith('bus_')) walls(b, ob);
   }
   // Dintel: tapa el hueco entre la puerta y el techo.
   for (const door of district.doors) b.box('concreto', door.hingeX, (door.h + 4) / 2, door.hingeZ + door.d / 2, 0.5, 4 - door.h, door.d + 0.1, new THREE.Color(0.62, 0.55, 0.42));
