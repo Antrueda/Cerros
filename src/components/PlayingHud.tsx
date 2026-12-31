@@ -30,6 +30,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { isMeleeWeapon, WEAPON_META, WEAPON_SLOTS } from '../game/rules';
+import { FullscreenButton } from './FullscreenButton';
 import type { BuildPieceId, FloatingCallout, HudSnapshot, WeaponId } from '../game/types';
 
 interface PlayingHudProps {
@@ -368,7 +369,8 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
       {/* TOP BAR: Wave/Shelter/Weather left + Minimap/Utilities right */}
       <div className="flex items-start justify-between gap-4">
         {/* Top-Left Stack: Zone/Shelter/Weather + Compact Ally & Radio Card */}
-        <div className="flex flex-col gap-2 w-[256px] shrink-0">
+        <div className={touchEnabled ? 'w-40 shrink-0' : 'flex flex-col gap-2 w-[256px] shrink-0'}>
+          {!touchEnabled && <>
           <div className="hud-panel rounded px-3.5 py-2.5">
             <div className="flex items-center justify-between gap-4 text-[11px] text-[#c7bfb0]">
               <span className="truncate">{hud.zoneName}</span>
@@ -495,6 +497,7 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
               </div>
             </button>
           </div>
+          </>}
         </div>
 
         {/* Center Boss Bar + Transient Status Banner */}
@@ -606,13 +609,13 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
           )}
           {hud.statusBanner && (
             <div className="px-3.5 py-1.5 rounded hud-panel text-xs font-medium text-[#f2ece0] hud-text-shadow">
-              {hud.statusBanner}
+              {touchEnabled ? hud.statusBanner.replace(/( · [^·[]*| con )?\[[^\]]*\]( \w+)?/g, '') : hud.statusBanner}
             </div>
           )}
         </div>
 
         {/* Top-Right: Radar Minimap + Utility Controls */}
-        <div className="flex items-start gap-2">
+        {touchEnabled ? <div className="w-40 shrink-0" /> : <div className="flex items-start gap-2">
           <div className="hud-panel rounded p-1.5 hidden sm:block">
             <svg width="92" height="92" viewBox="-46 -46 92 92" aria-label="Mapa de radar de Bogotá">
               <circle cx="0" cy="0" r="44" fill="#181c18" stroke="rgba(226,214,188,0.22)" strokeWidth="1" />
@@ -782,12 +785,13 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
             >
               <Pause className="w-4 h-4" />
             </button>
+            <FullscreenButton className="h-8 w-8 rounded hud-panel flex items-center justify-center text-[#e6dfd1] hover:text-[#e0a63b] cursor-pointer" />
           </div>
-        </div>
+        </div>}
       </div>
 
       {/* Contextual World Action Prompt */}
-      <div className="flex flex-col items-center gap-2">
+      {!touchEnabled && <div className="flex flex-col items-center gap-2">
         {hud.contextPrompt && (
           <div className="px-4 py-1.5 rounded bg-[#141614]/92 border border-[#e0a63b]/60 text-sm font-semibold text-[#f5ecd9] hud-text-shadow">
             {hud.contextPrompt}
@@ -1096,7 +1100,7 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
             </button>
           </div>
         </div>
-      </div>
+      </div>}
     </div>
   );
 };

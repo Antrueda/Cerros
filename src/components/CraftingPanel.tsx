@@ -27,7 +27,7 @@ export const CraftingPanel: React.FC<CraftingPanelProps> = ({ hud, onEquip, onCr
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-black/55">
-      <div className="w-full max-w-3xl max-h-[88vh] hud-panel-solid rounded-lg flex flex-col overflow-hidden">
+      <div className="w-full max-w-3xl max-h-[88vh] short:max-h-full hud-panel-solid rounded-lg flex flex-col overflow-hidden short:block short:overflow-y-auto">
         <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between">
           <div>
             <h2 className="font-display text-3xl font-bold text-[#f2ece0]">
@@ -128,7 +128,7 @@ export const CraftingPanel: React.FC<CraftingPanelProps> = ({ hud, onEquip, onCr
         )}
 
         {/* Recipe list */}
-        <div className="flex-1 overflow-y-auto px-6 py-4 grid sm:grid-cols-2 gap-3">
+        <div className="flex-1 overflow-y-auto short:overflow-visible px-6 py-4 grid sm:grid-cols-2 gap-3">
           {filtered.map((recipe) => {
             const affordable = canAffordRecipe(hud.inventory, recipe, hud.shelter);
             const installed =

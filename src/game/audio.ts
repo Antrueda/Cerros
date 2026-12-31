@@ -313,6 +313,12 @@ class GameAudio {
     setTimeout(() => this.tone(784, 988, 0.14, 'triangle', 0.07), 70);
   }
 
+  /** Roce de la correa y golpe seco al tomar la otra arma. */
+  public weaponSwap() {
+    this.noise(0.24, 420, 0.07, 'bandpass');
+    setTimeout(() => this.noise(0.06, 1600, 0.07, 'bandpass'), 450);
+  }
+
   public reloadMechanical() {
     this.noise(0.06, 1900, 0.07, 'bandpass');
     setTimeout(() => this.tone(420, 640, 0.06, 'square', 0.05), 110);

@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Celular acostado. */
+@custom-variant short (@media (max-height: 500px));
+
 @layer base {
   html,
   body,
@@ -33,6 +36,12 @@
 
 .hud-text-shadow {
   text-shadow: 0 2px 6px rgba(0, 0, 0, 0.85), 0 0 2px rgba(0, 0, 0, 0.9);
+}
+
+/* Muesca y bordes redondeados del celular. */
+.touch-hud {
+  inset: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  -webkit-touch-callout: none;
 }
 
 .hud-panel {

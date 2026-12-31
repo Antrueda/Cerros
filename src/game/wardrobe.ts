@@ -270,6 +270,33 @@ export function buildPack(m: BodyMetrics, depth: number): THREE.Group {
   return g;
 }
 
+/** Carcaj con flechas, al otro lado del morral; solo se ve cuando se carga el arco. */
+export function buildQuiver([x, y, z]: [number, number, number]): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'carcaj';
+  const leather = new THREE.MeshStandardMaterial({ color: 0x4a3222, roughness: 0.8, side: THREE.DoubleSide });
+  const rim = new THREE.MeshStandardMaterial({ color: 0x2b1d14, roughness: 0.7 });
+  const wood = new THREE.MeshStandardMaterial({ color: 0x9a7a4c, roughness: 0.85 });
+  const vane = new THREE.MeshStandardMaterial({ color: 0xb8402c, roughness: 0.9, side: THREE.DoubleSide });
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, px: number, py: number, pz: number) => {
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(px, py, pz);
+    g.add(mesh);
+    return mesh;
+  };
+  add(new THREE.CylinderGeometry(0.052, 0.042, 0.42, 14, 1, true), leather, 0, 0, 0);
+  add(new THREE.CylinderGeometry(0.044, 0.04, 0.02, 14), rim, 0, -0.21, 0);
+  add(new THREE.TorusGeometry(0.052, 0.006, 6, 18), rim, 0, 0.21, 0).rotation.x = Math.PI / 2;
+  add(new THREE.TorusGeometry(0.047, 0.005, 6, 18), rim, 0, -0.08, 0).rotation.x = Math.PI / 2;
+  for (const [ax, az, up] of [[0, 0, 0.03], [0.028, 0.01, 0], [-0.026, 0.014, 0.015], [0.006, -0.028, -0.01], [-0.016, -0.022, 0.02]]) {
+    add(new THREE.CylinderGeometry(0.004, 0.004, 0.62, 6), wood, ax, 0.11 + up, az);
+    for (const turn of [0, Math.PI / 2]) add(new THREE.PlaneGeometry(0.028, 0.08), vane, ax, 0.36 + up, az).rotation.y = turn;
+  }
+  g.position.set(x, y, z);
+  g.rotation.z = -0.1;
+  return g;
+}
+
 const NOISE = `float h3(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
 float n3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
 return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),

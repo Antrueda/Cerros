@@ -1,4 +1,5 @@
 import React from 'react';
+import { canFullscreen, FullscreenButton } from './FullscreenButton';
 import { Volume2, VolumeX } from 'lucide-react';
 import { Credits } from './Credits';
 import { DIFFICULTY_META } from '../game/rules';
@@ -30,7 +31,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onToggleMute,
 }) => {
   return (
-    <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-8 md:p-14">
+    <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between gap-3 p-8 md:p-14 short:px-10 short:py-4 overflow-y-auto pointer-coarse:pointer-events-auto">
       {/* Subtle left-side scrim so title lockup reads effortlessly over live Bogotá 3D vista */}
       <div
         className="fixed inset-0 -z-10 pointer-events-none"
@@ -41,7 +42,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       />
 
       {/* Top row: quiet audio utility only */}
-      <div className="flex justify-end pointer-events-auto">
+      <div className="flex justify-end gap-2 pointer-events-auto short:absolute short:right-6 short:top-4">
+        <FullscreenButton label className="h-10 px-4 flex items-center gap-2 rounded hud-panel text-sm text-[#e6dfd1] hover:text-[#f5c156] transition-colors cursor-pointer" />
         <button
           type="button"
           onClick={(e) => {
@@ -60,7 +62,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         {/* Bespoke inline SVG Title Emblem */}
         <svg
           viewBox="0 0 460 132"
-          className="w-full max-w-[440px] h-auto mb-3 drop-shadow-[0_6px_18px_rgba(0,0,0,0.65)]"
+          className="w-full max-w-[440px] short:max-w-[270px] h-auto mb-3 short:mb-1 drop-shadow-[0_6px_18px_rgba(0,0,0,0.65)]"
           role="img"
           aria-label="Cerros de Ceniza"
         >
@@ -98,7 +100,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </text>
         </svg>
 
-        <p className="text-[15px] text-[#d6cfc0] leading-relaxed mb-7 max-w-md hud-text-shadow">
+        <p className="text-[15px] text-[#d6cfc0] leading-relaxed mb-7 short:mb-3 short:text-[13px] max-w-md hud-text-shadow">
           Sobrevive las hordas, fortalece el refugio y recorre las ruinas de La Candelaria y la Séptima en tercera persona.
         </p>
 
@@ -166,7 +168,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       </div>
 
       {/* Bottom clean borderless control hint */}
-      <div className="text-xs text-[#cfc8b9] hud-text-shadow tracking-wide">
+      <div className="hidden pointer-coarse:block text-xs text-[#cfc8b9] hud-text-shadow">
+        Izquierda: mover, y correr si pasas del borde · Derecha: mirar · Toca el arma que llevas para recargar
+        {!canFullscreen() && !window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches && ' · En iPhone, para pantalla completa: Compartir → Agregar a inicio'}
+      </div>
+      <div className="pointer-coarse:hidden text-xs text-[#cfc8b9] hud-text-shadow tracking-wide">
         WASD Mover · Espacio Parkour/Escapar · 1-3 Armas · E Tirolesa/Notas/Usar · J Diario · O Habilidades · I Esporas · X Humo · Y Botella · H Vendaje/Sangrado
       </div>
     </div>

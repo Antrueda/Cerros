@@ -1,5 +1,6 @@
 import React from 'react';
 import type { HudSnapshot } from '../game/types';
+import { FullscreenButton } from './FullscreenButton';
 
 interface StatusModalProps {
   hud: HudSnapshot;
@@ -24,7 +25,7 @@ export const StatusModal: React.FC<StatusModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-black/62">
-      <div className="w-full max-w-md hud-panel-solid rounded-lg p-6 text-center">
+      <div className="w-full max-w-md max-h-full overflow-y-auto hud-panel-solid rounded-lg p-6 short:py-3 text-center">
         <h2 className="font-display text-4xl font-bold tracking-wide text-[#f4efe3]">
           {mode === 'paused' ? 'Juego en pausa' : isVictory ? 'Refugio asegurado' : 'Refugio caído'}
         </h2>
@@ -57,7 +58,7 @@ export const StatusModal: React.FC<StatusModalProps> = ({
 
         {mode === 'paused' && (
           <label className="mt-5 flex items-center gap-3 text-xs text-[#c2bbb0]">
-            <span className="whitespace-nowrap">Sensibilidad del ratón</span>
+            <span className="whitespace-nowrap">Sensibilidad de la cámara</span>
             <input
               type="range"
               min={0.2}
@@ -90,6 +91,7 @@ export const StatusModal: React.FC<StatusModalProps> = ({
               Intentar de nuevo
             </button>
           )}
+          <FullscreenButton label className="w-full py-2 rounded bg-[#232622] hover:bg-[#31352f] text-[#ece5d5] text-xs font-medium cursor-pointer flex items-center justify-center gap-2" />
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"

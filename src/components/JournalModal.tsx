@@ -10,7 +10,7 @@ interface JournalModalProps {
 export const JournalModal: React.FC<JournalModalProps> = ({ foundNotes, onClose }) => {
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-black/55">
-      <div className="w-full max-w-3xl max-h-[86vh] hud-panel-solid rounded-lg flex flex-col overflow-hidden">
+      <div className="w-full max-w-3xl max-h-[86vh] short:max-h-full hud-panel-solid rounded-lg flex flex-col overflow-hidden short:block short:overflow-y-auto">
         <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between gap-4">
           <div>
             <h2 className="font-display text-3xl font-bold text-[#f2ece0] flex items-center gap-2">
@@ -31,7 +31,7 @@ export const JournalModal: React.FC<JournalModalProps> = ({ foundNotes, onClose 
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-6 py-4 grid sm:grid-cols-2 gap-3.5">
+        <div className="flex-1 overflow-y-auto short:overflow-visible px-6 py-4 grid sm:grid-cols-2 gap-3.5">
           {STORY_NOTES.map((note) => {
             const found = foundNotes.includes(note.id);
             return (

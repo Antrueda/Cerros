@@ -23,7 +23,8 @@ import {
   type CharacterRig,
   type EnemyRig,
 } from './characterMesh';
-import { loadNpc, PlayerAvatar, STANDING, ZIP_REACH, type AvatarState } from './avatar';
+import type { MobileActionType } from './touch';
+import { loadNpc, PlayerAvatar, STANDING, SWAP, ZIP_REACH, type AvatarState } from './avatar';
 import { NavGrid, type FlowField } from './nav';
 import { GRAB, MANTLE, moveDuration, movePose, type ParkourMove } from './parkour';
 import { ENEMY_LOOKS, MATEO } from './npc';
@@ -141,7 +142,10 @@ interface SmokeCloud {
 }
 
 /** Posición anterior y velocidad suavizada: decide el paso de la animación. */
-interface Track { x: number; z: number; vx: number; vz: number }
+interface Track { x: number; z: number; vx: number; vz: number; slope: number }
+
+/** En las escaleras se afloja el paso. */
+const stairPace = (slope: number) => 1 - 0.65 * Math.min(1, Math.abs(slope) / 0.2);
 
 function follow(t: Track, x: number, z: number, dt: number) {
   if (dt <= 0) return;
@@ -312,9 +316,9 @@ export class CerrosGameEngine {
   private avatarTimer = 0;
   private creatorCloseUp = false;
   private avatarRoll = 0;
-  private avatarPrev: Track = { x: 0, z: 0, vx: 0, vz: 0 };
+  private avatarPrev: Track = { x: 0, z: 0, vx: 0, vz: 0, slope: 0 };
   private allyAvatar: PlayerAvatar | null = null;
-  private allyTrack: Track = { x: 0, z: 0, vx: 0, vz: 0 };
+  private allyTrack: Track = { x: 0, z: 0, vx: 0, vz: 0, slope: 0 };
   private isSoftwareGl: boolean;
 
   // Dynamic lighting & atmosphere
@@ -390,6 +394,8 @@ export class CerrosGameEngine {
   private slideTimer = 0;
   private slideDir = { x: 0, z: -1 };
   private vaultTimer = 0;
+  /** Cambio de arma en curso, de 0 a 1. */
+  private swap: { from: WeaponId; to: WeaponId; t: number } | null = null;
   private vaultDur = 0.36;
   private vaultMove: ParkourMove | null = null;
 
@@ -477,6 +483,7 @@ export class CerrosGameEngine {
   private inSmokeCloud = false;
   private virtualMoveX = 0;
   private virtualMoveY = 0;
+  private virtualSprint = false;
   private allyRig!: AllyRig;
   private allyX = -2.2;
   private allyY = 0;
@@ -592,7 +599,8 @@ export class CerrosGameEngine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : // En el celular, tantos píxeles cuestan más de lo que se nota.
+      Math.min(window.devicePixelRatio, window.matchMedia('(pointer: coarse)').matches ? 1.4 : 2));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
@@ -1266,7 +1274,8 @@ export class CerrosGameEngine {
     this.emitHud();
   }
 
-  public setVirtualMove(x: number, y: number) {
+  public setVirtualMove(x: number, y: number, sprint = false) {
+    this.virtualSprint = sprint;
     this.virtualMoveX = Math.max(-1, Math.min(1, x));
     this.virtualMoveY = Math.max(-1, Math.min(1, y));
   }
@@ -1275,22 +1284,37 @@ export class CerrosGameEngine {
     this.turnView(dx, dy, 0.0065);
   }
 
-  public triggerMobileAction(action: 'attack' | 'dodge' | 'crouch' | 'jump' | 'interact' | 'repair' | 'smoke' | 'bottle') {
+  /** Apuntar desde la pantalla; con un arma de golpe, cubrirse. */
+  public setVirtualAim(on: boolean) {
+    if (this.screen !== 'playing') return;
+    const melee = WEAPON_META[this.weapon].isMelee;
+    this.isAiming = on && !melee;
+    this.isGuarding = on && melee;
+    if (this.isGuarding) this.tryParry();
+    this.emitHud();
+  }
+
+  public triggerMobileAction(action: MobileActionType) {
     gameAudio.unlock();
     if (this.screen !== 'playing') return;
-    if (action === 'attack') this.tryPrimaryAttack();
-    else if (action === 'dodge') this.tryDodge();
+    if (this.grabEnemy) {
+      this.struggleGrabEscape();
+      return;
+    }
+    if (action === 'attack') {
+      if (this.buildMode) this.confirmBuildPlacement();
+      else this.tryPrimaryAttack();
+    } else if (action === 'dodge') this.tryDodge();
     else if (action === 'crouch') {
       this.isCrouching = !this.isCrouching;
       this.emitHud();
     } else if (action === 'jump') this.jumpBuffer = 0.14;
     else if (action === 'interact') this.tryInteract();
-    else if (action === 'repair') {
-      if (isRangedWeapon(this.weapon)) this.startReload();
-      else this.repairActiveMelee();
-    }
-    else if (action === 'smoke') this.throwProjectile('smoke');
-    else if (action === 'bottle') this.throwProjectile('bottle');
+    else if (action === 'execute') this.tryExecutionOrStealth();
+    else if (action === 'reload') this.startReload();
+    else if (action === 'repair') this.repairActiveMelee();
+    else if (action === 'trap') this.placeTrap();
+    else this.throwProjectile(action);
   }
 
   private setAllyCallout(text: string) {
@@ -1954,8 +1978,16 @@ export class CerrosGameEngine {
 
   public selectWeapon(w: WeaponId) {
     if (w === this.weapon || !Object.values(this.loadout).includes(w)) return;
+    const from = this.weapon;
     this.weapon = w;
     this.reloadTimer = 0;
+    const stowed = Object.values(this.loadout).includes(from);
+    if (!this.avatar || !stowed || this.screen !== 'playing' || this.activeZipline || this.vaultTimer > 0) this.swap = null;
+    else if (!this.swap) this.swap = { from, to: w, t: 0 };
+    // Cambió de idea a medio camino: la que va en la mano se guarda desde donde está.
+    else if (this.swap.t < SWAP.drawn) this.swap = this.swap.from === w ? { from, to: w, t: 1 - this.swap.t } : { ...this.swap, to: w };
+    else this.swap = { from, to: w, t: 1 - this.swap.t };
+    if (this.swap) gameAudio.weaponSwap();
     this.isAiming = this.mouseDownRight && isRangedWeapon(w);
     this.isGuarding = false;
     this.syncWeaponVisibility();
@@ -2015,13 +2047,36 @@ export class CerrosGameEngine {
     this.emitHud();
   }
 
+  /** La que está en la mano ahora mismo: a mitad de un cambio, ninguna. */
+  private heldWeapon(): WeaponId | null {
+    if (!this.swap) return this.weapon;
+    return this.swap.t < SWAP.stowed ? this.swap.from : this.swap.t < SWAP.drawn ? null : this.swap.to;
+  }
+
+  /** Falso mientras cambia de arma; al final del gesto ya se puede usar. */
+  private weaponReady(): boolean {
+    if (this.swap && this.swap.t > 0.85) this.swap = null;
+    return !this.swap;
+  }
+
+  private updateSwap(dt: number) {
+    if (!this.swap) return;
+    const before = this.heldWeapon();
+    const cut = this.vaultTimer > 0 || this.activeZipline || this.dodgeTimer > 0 || this.rollTimer > 0 || this.hp <= 0;
+    this.swap.t += dt / SWAP.seconds;
+    if (cut || this.swap.t >= 1) this.swap = null;
+    if (this.heldWeapon() !== before) this.syncWeaponVisibility();
+  }
+
   private syncWeaponVisibility() {
     // Para trepar hacen falta las dos manos.
-    const inHand = this.vaultTimer > 0 && !this.vaultMove!.over ? null : this.weapon;
+    const inHand = this.vaultTimer > 0 && !this.vaultMove!.over ? null : this.heldWeapon();
+    const quiver = this.avatar?.root.getObjectByName('carcaj');
+    if (quiver) quiver.visible = this.loadout.larga === 'bow';
     (Object.keys(this.playerRig.weapons) as WeaponId[]).forEach((wid) => {
       const slot = WEAPON_SLOTS.find((s) => s.weapons.includes(wid))!.id;
       const holster = this.loadout[slot] === wid && wid !== inHand ? this.avatar?.holster(wid === 'bow' ? 'arco' : slot) : undefined;
-      this.playerRig.weapons[wid].visible = wid === this.weapon || Boolean(holster);
+      this.playerRig.weapons[wid].visible = wid === inHand || Boolean(holster);
       (holster ?? this.playerRig.weaponMount).add(this.playerRig.weapons[wid]);
       const arrow = this.playerRig.weapons[wid].getObjectByName('flecha');
       if (arrow) arrow.visible = !holster;
@@ -2215,7 +2270,7 @@ export class CerrosGameEngine {
       koTimer: 0,
       fromWave,
       avatar: null,
-      track: { x, z, vx: 0, vz: 0 },
+      track: { x, z, vx: 0, vz: 0, slope: 0 },
     };
     this.enemies.push(e);
     void this.dressEnemy(e);
@@ -2480,7 +2535,7 @@ export class CerrosGameEngine {
   }
 
   private tryPrimaryAttack() {
-    if (this.attackCooldown > 0 || this.vaultTimer > 0 || this.dodgeTimer > 0 || this.execTimer > 0) return;
+    if (this.attackCooldown > 0 || this.vaultTimer > 0 || this.dodgeTimer > 0 || this.execTimer > 0 || !this.weaponReady()) return;
     if (this.isCrouching && this.tryExecutionOrStealth()) return;
 
     const meta = getEffectiveWeaponStats(this.weapon, this.inventory);
@@ -2625,7 +2680,7 @@ export class CerrosGameEngine {
   }
 
   private startReload() {
-    if (!isRangedWeapon(this.weapon) || this.reloadTimer > 0 || !canReload(this.inventory, this.weapon)) return;
+    if (!this.weaponReady() || !isRangedWeapon(this.weapon) || this.reloadTimer > 0 || !canReload(this.inventory, this.weapon)) return;
     this.reloadTimer = getWeaponReloadDuration(this.weapon);
     gameAudio.reloadMechanical();
     this.emitHud();
@@ -3006,6 +3061,10 @@ export class CerrosGameEngine {
   }
 
   /** La cabina siempre funciona, pero arriba la oyen llegar. */
+  private climbing(t: Track, y: number, dt: number): number {
+    return THREE.MathUtils.damp(t.slope, Math.hypot(t.vx, t.vz) > 0.3 ? this.slopeAt(t.x, y, t.z, t.vx, t.vz) : 0, 8, dt);
+  }
+
   /** Pendiente de la escalera bajo los pies en la dirección (x, z): sube > 0, baja < 0. */
   private slopeAt(x: number, y: number, z: number, dx: number, dz: number): number {
     const d = Math.hypot(dx, dz);
@@ -3546,7 +3605,7 @@ export class CerrosGameEngine {
       const { mx, mz } = this.getMoveInputVector();
       const moving = Math.hypot(mx, mz) > 0.05;
       this.isMoving = moving;
-      const wantSprint = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) && moving && !this.isCrouching && !this.isAiming && !this.isGuarding && this.stamina > 8;
+      const wantSprint = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.virtualSprint) && moving && !this.isCrouching && !this.isAiming && !this.isGuarding && this.stamina > 8;
       this.isSprinting = wantSprint;
       if (wantSprint) this.stamina = Math.max(0, this.stamina - (this.perk('bermuda') ? 18.7 : 22) * dt);
       else this.stamina = Math.min(this.maxStamina, this.stamina + (this.perk('camiseta') ? 23 : 20) * mods.staminaRegenMult * dt);
@@ -3554,7 +3613,7 @@ export class CerrosGameEngine {
       const baseSpeed = this.listenMode ? 2.6 : this.isGuarding ? 3.2 : this.isCrouching ? 3.6 : wantSprint ? 8.4 : this.isAiming ? 3.8 : 5.7;
       this.slope = THREE.MathUtils.damp(this.slope, this.grounded ? this.slopeAt(this.px, this.py, this.pz, mx, mz) : 0, 8, dt);
       // En las escaleras se afloja el paso.
-      const speed = baseSpeed * mods.moveSpeedMult * (1 - 0.56 * Math.min(1, Math.abs(this.slope) / 0.2));
+      const speed = baseSpeed * mods.moveSpeedMult * stairPace(this.slope);
 
       if (moving) {
         const res = resolveCircleAABB(this.px + mx * speed * dt, this.pz + mz * speed * dt, this.py, 0.44, this.activeObstacles);
@@ -3986,7 +4045,7 @@ export class CerrosGameEngine {
     const distG = Math.hypot(dxG, dzG);
 
     if (distG > 1.2) {
-      const spd = distG > 10 ? 7.4 : 4.8;
+      const spd = (distG > 10 ? 7.4 : 4.8) * stairPace(this.allyTrack.slope);
       const guard = this.allyMode === 'guard';
       const me = { x: this.allyX, y: this.allyY, z: this.allyZ };
       const goal = { x: goalX, y: guard ? this.nav.floor(goalX, goalZ) : this.py, z: goalZ };
@@ -4120,11 +4179,13 @@ export class CerrosGameEngine {
             : null;
     const chest = this.py + (this.isCrouching ? 0.7 : 1.25) - e.y - 1.4;
     const flat = Math.hypot(this.px - e.x, this.pz - e.z) || 1;
+    e.track.slope = flat < 25 ? this.climbing(e.track, e.y, dt) : 0;
     const raised = armed && (e.state === 'windup' || e.state === 'attack' || e.state === 'chase');
     e.avatar.update(dt, {
       ...STANDING,
       weapon: armed ? 'shotgun' : 'machete',
       infected: e.type !== 'saqueador',
+      slope: e.track.slope,
       // De lejos no se nota dónde pisan.
       ground: flat < 25 ? this.footing : undefined,
       vx: e.track.vx,
@@ -4143,6 +4204,7 @@ export class CerrosGameEngine {
   private poseAlly(dt: number, target: EnemyEntity | null) {
     if (!this.allyAvatar) return;
     follow(this.allyTrack, this.allyX, this.allyZ, dt);
+    this.allyTrack.slope = this.climbing(this.allyTrack, this.allyY, dt);
     const speed = Math.hypot(this.allyTrack.vx, this.allyTrack.vz);
     const state: AvatarState = {
       ...STANDING,
@@ -4151,6 +4213,7 @@ export class CerrosGameEngine {
       vz: this.allyTrack.vz,
       yaw: this.allyYaw,
       ground: this.footing,
+      slope: this.allyTrack.slope,
       sprinting: speed > 6.5,
       crouching: this.isCrouching && !target && speed < 5,
       gunRaised: Boolean(target),
@@ -4178,9 +4241,11 @@ export class CerrosGameEngine {
     const dodging = this.dodgeTimer > 0;
     const sq = 1 / Math.sqrt(this.squashY);
     avatar.root.scale.set(sq, this.squashY, sq).multiplyScalar(avatar.height);
-    const raised = this.isAiming || this.attackCooldown > 0;
+    this.updateSwap(dt);
+    const raised = (this.isAiming || this.attackCooldown > 0) && !this.swap;
     avatar.update(dt, {
-      weapon: this.weapon,
+      weapon: this.swap ? (this.swap.t < 0.5 ? this.swap.from : this.swap.to) : this.weapon,
+      swap: this.swap,
       vx: prev.vx,
       vz: prev.vz,
       yaw: this.pYaw,
@@ -4673,7 +4738,7 @@ export class CerrosGameEngine {
         const outOfReach = !targetShelter && (e.type !== 'saqueador' || e.disarmed) &&
           (Boolean(e.climb) || !this.canStrike(e) || (e.type === 'bruto' && distP > 2.2 && !this.nav.clear(e.x, e.z, this.px, this.pz)));
         if ((e.type === 'saqueador' && !targetShelter ? distP : d) > attackRange || raiderBlind || (outOfReach && d > 0.9)) {
-          const spd = e.speed * floodSlow;
+          const spd = e.speed * floodSlow * stairPace(e.track.slope);
           const res = this.walkStep(e, { x: tx, y: targetShelter ? 0 : this.py, z: tz }, targetShelter ? 'porton' : 'jugador', spd * dt, e.type === 'jefe' ? 0.68 : 0.45);
           e.x = res.x;
           e.z = res.z;

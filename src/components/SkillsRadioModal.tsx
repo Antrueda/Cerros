@@ -52,7 +52,7 @@ export const SkillsRadioModal: React.FC<SkillsRadioModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-black/55">
-      <div className="w-full max-w-3xl max-h-[88vh] hud-panel-solid rounded-lg flex flex-col overflow-hidden">
+      <div className="w-full max-w-3xl max-h-[88vh] short:max-h-full hud-panel-solid rounded-lg flex flex-col overflow-hidden short:block short:overflow-y-auto">
         {/* Header */}
         <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between gap-4">
           <div>
@@ -116,7 +116,7 @@ export const SkillsRadioModal: React.FC<SkillsRadioModalProps> = ({
         )}
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto px-6 py-4">
+        <div className="flex-1 overflow-y-auto short:overflow-visible px-6 py-4">
           {tab === 'skills' ? (
             <div className="grid sm:grid-cols-3 gap-3.5">
               {(['sigilo', 'combate', 'ingenieria'] as const).map((branch) => {

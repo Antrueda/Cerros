@@ -226,11 +226,23 @@ export default function App() {
 
       {hud.screen === 'playing' && showTouchControls && (
         <MobileTouchControls
-          onMove={(x, y) => engineRef.current?.setVirtualMove(x, y)}
+          hud={hud}
+          onMove={(x, y, sprint) => engineRef.current?.setVirtualMove(x, y, sprint)}
           onLook={(dx, dy) => engineRef.current?.addVirtualLook(dx, dy)}
           onAction={(action) => engineRef.current?.triggerMobileAction(action)}
-          bottles={hud.inventory.bottles}
-          smokeGrenades={hud.inventory.smokeGrenades}
+          onAim={(on) => engineRef.current?.setVirtualAim(on)}
+          onSelectWeapon={(w) => engineRef.current?.selectWeapon(w)}
+          onBandage={() => engineRef.current?.useBandage()}
+          onPause={() => engineRef.current?.setScreen('paused')}
+          onOpen={(screen) => engineRef.current?.setScreen(screen)}
+          onFlashlight={() => engineRef.current?.toggleFlashlight()}
+          onListen={() => engineRef.current?.toggleListenMode()}
+          onAlly={() => engineRef.current?.toggleAllyMode()}
+          onMute={() => engineRef.current?.toggleMute()}
+          onHorde={() => engineRef.current?.triggerHordeWave()}
+          onBuild={() => engineRef.current?.toggleBuildMode()}
+          onBuildPiece={(piece) => engineRef.current?.selectBuildPiece(piece)}
+          onHide={() => setShowTouchControls(false)}
         />
       )}
 
