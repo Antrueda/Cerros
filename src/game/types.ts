@@ -159,7 +159,11 @@ export type RecipeId =
   | 'turret_kit'
   | 'barricade_repair'
   | 'turret_build'
-  | 'floodlight_upgrade';
+  | 'floodlight_upgrade'
+  | ZoneRecipeId;
+
+export type ZoneId = 'dormitorio' | 'taller' | 'cocina' | 'enfermeria' | 'huerta' | 'vigia';
+export type ZoneRecipeId = `zona_${Exclude<ZoneId, 'dormitorio' | 'taller'>}`;
 
 export interface CraftingRecipe {
   id: RecipeId;
@@ -183,6 +187,8 @@ export interface ShelterState {
   barricadeLevel: number;
   turretBuilt: boolean;
   floodlightLevel: number;
+  /** Zonas del refugio ya levantadas. */
+  zones: ZoneId[];
   /** El portón está cerrado; con integridad 0 queda derribado y no tapa nada. */
   gateShut: boolean;
 }

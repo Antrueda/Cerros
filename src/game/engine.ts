@@ -45,6 +45,10 @@ import {
   computeFlankTarget,
   computeRangedDamage,
   createInitialInventory,
+  COCINA_STAMINA,
+  costText,
+  REFUGE_ZONES,
+  VIGIA_SECONDS,
   createInitialShelter,
   createRadioMission,
   DIFFICULTY_META,
@@ -101,6 +105,7 @@ import type {
   RadioMissionState,
   RangedWeaponId,
   RecipeId,
+  ZoneId,
   ResourceId,
   SaveGameSnapshot,
   ShelterState,
@@ -117,6 +122,8 @@ import { buildSky, buildSplashes } from './sky';
 import { loadCity, type CityVisual } from './city';
 import { mergeStatic, Repeats, type MergedWorld } from './merge';
 import { LightPool } from './lights';
+import { buildRefuge, zoneObstacles, type RefugeVisual } from './refuge';
+import { wetGround, type WetGround } from './wetGround';
 import { AutoQuality, JUDGE_EVERY, QUALITY, QUALITY_LEVELS, type QualityChoice, type QualityLevel } from './quality';
 import { BUS } from './traffic';
 import { loadVehicles, type VehicleVisual } from './vehicles';
@@ -326,11 +333,17 @@ export class CerrosGameEngine {
   private isSoftwareGl: boolean;
   private merged: MergedWorld[] = [];
   private lights!: LightPool;
+  private refuge: RefugeVisual | null = null;
+  /** Última oleada en la que se durmió. */
+  private restedWave = 0;
+  private ground!: WetGround;
   private repeats: { of: Repeats; animated: boolean }[] = [];
   private qualityChoice: QualityChoice = 'auto';
   // El celular empieza en Media y sube solo si le alcanza.
   private autoQuality = new AutoQuality(window.matchMedia('(pointer: coarse)').matches ? 'media' : 'alta');
   private frames = 0;
+  /** Suelo y maleza: no salen en el reflejo. */
+  private floorMeshes: THREE.Object3D[] = [];
   private framesTime = 0;
 
   // Dynamic lighting & atmosphere
@@ -678,6 +691,7 @@ export class CerrosGameEngine {
     // Build textures & Bogotá world
     this.textures = createProceduralTextures(this.renderer.capabilities.getMaxAnisotropy());
     this.world = buildBogotaWorld(this.textures, this.district);
+    this.ground = wetGround(this.world.groundMat, !!this.district.look.ground);
     this.scene.add(this.world.group, this.sky.mesh, this.splashes.points);
     this.applyQuality();
     void this.dressDistrict();
@@ -851,9 +865,15 @@ export class CerrosGameEngine {
       w.gateMesh, w.turretGroup, w.floodlightBeam, w.lampGlow.group,
       ...w.sporeGroups, ...w.foliageSwayers, ...w.cabins, ...Object.values(w.trolleys), ...w.doorVisuals.map((d) => d.pivot),
     ];
-    // El piso cambia de brillo con la lluvia.
-    w.group.traverse((o) => { if ((o as THREE.Mesh).material === w.groundMat) moving.push(o); });
+    this.floorMeshes = [];
+    w.group.traverse((o) => { if ((o as THREE.Mesh).material === w.groundMat || /^(ciudad_(pasto|planta)|contacto)$/.test(o.name)) this.floorMeshes.push(o); });
+    moving.push(...this.floorMeshes);
     this.unsettle();
+    if (this.district.id === 'centro' && !this.refuge) {
+      this.refuge = buildRefuge(this.textures.woodMap);
+      this.scene.add(this.refuge.group);
+    }
+    this.refuge?.show(this.shelter.zones);
     // Lo que se mueve entero también se junta, cada cosa por su lado.
     const rigid = [...w.gateLeaves, ...w.cabins, ...Object.values(w.trolleys), ...w.sporeGroups, ...w.doorVisuals.map((d) => d.pivot)];
     const still = rigid.map((o) => mergeStatic(o, []));
@@ -863,6 +883,54 @@ export class CerrosGameEngine {
     this.merged = still;
     this.lights.collect();
     this.applyQuality();
+  }
+
+  /** Reflejo en los charcos: solo a ras de calle, que es donde se ven. */
+  private reflect() {
+    const seen = this.floorMeshes.length > 0 && !this.district.look.ground && !this.inTunnel && this.camera.position.y < 9;
+    this.ground.mirror(this.renderer, this.scene, this.camera, seen ? QUALITY[this.quality].mirror : 0, [
+      ...this.floorMeshes, this.rainLines, this.splashes.points, this.flashlightCone, this.particleMesh,
+    ]);
+  }
+
+  private hasZone(id: ZoneId) {
+    return this.shelter.zones.includes(id);
+  }
+
+  private inRefuge() {
+    return this.district.id === 'centro' && Math.abs(this.px) < 10.8 && this.pz > 12.6 && this.pz < 31.4;
+  }
+
+  /** Zona sobre la que se está parado: para construirla, o para dormir si es el dormitorio. */
+  private zoneHere() {
+    if (!this.inRefuge() || this.py > 1) return null;
+    return REFUGE_ZONES.find((z) => Math.abs(this.px - z.x) < z.lot[0] / 2 + 0.6 && Math.abs(this.pz - z.z) < z.lot[1] / 2 + 0.4 && (z.id === 'dormitorio' || !this.hasZone(z.id))) ?? null;
+  }
+
+  private useZone(id: ZoneId) {
+    if (id === 'dormitorio') {
+      if (this.phase === 'horde') this.showBanner('No se puede dormir con la horda encima');
+      else if (this.restedWave === this.wave) this.showBanner('Ya descansaste. Vuelve después de la próxima oleada');
+      else {
+        this.restedWave = this.wave;
+        this.hp = this.maxHp;
+        this.bleeding = 0;
+        this.stamina = this.staminaCap();
+        this.showBanner('Dormiste un rato: salud y resistencia completas');
+        this.saveGameState();
+      }
+      this.emitHud();
+      return;
+    }
+    if (this.craft(`zona_${id}` as RecipeId) && this.hasZone(id)) {
+      const z = REFUGE_ZONES.find((k) => k.id === id)!;
+      gameAudio.placeBuild();
+      this.spawnBurst(z.x, 1, z.z, 0xd0a060, 18, 4);
+    } else this.showBanner('Faltan materiales para construir esta zona');
+  }
+
+  private staminaCap() {
+    return this.maxStamina + (this.hasZone('cocina') ? COCINA_STAMINA : 0);
   }
 
   private unsettle() {
@@ -941,6 +1009,9 @@ export class CerrosGameEngine {
     this.cabinUp = 1;
 
     this.unsettle();
+    this.refuge?.dispose();
+    this.refuge = null;
+    this.floorMeshes = [];
     this.city?.dispose();
     this.city = null;
     this.traffic?.dispose();
@@ -952,6 +1023,8 @@ export class CerrosGameEngine {
 
     this.district = DISTRICTS[id];
     this.world = buildBogotaWorld(this.textures, this.district);
+    this.ground.dispose();
+    this.ground = wetGround(this.world.groundMat, !!this.district.look.ground);
     this.scene.add(this.world.group);
     this.world.turretGroup.visible = this.shelter.turretBuilt;
     this.world.floodlight.intensity = 18 + this.shelter.floodlightLevel * 10;
@@ -1653,6 +1726,7 @@ export class CerrosGameEngine {
   }
 
   private rebuildActiveObstacles() {
+    this.refuge?.show(this.shelter.zones);
     const list: BoxObstacle[] = [...this.district.obstacles, ...this.district.interiors.flatMap((f) => roofObstacle(f) ?? [])];
     for (const dv of this.world.doorVisuals) {
       if (!dv.isOpen) {
@@ -1670,6 +1744,7 @@ export class CerrosGameEngine {
     for (const b of this.placedBarricades) {
       list.push(b.obstacle);
     }
+    if (this.district.id === 'centro') list.push(...zoneObstacles(this.shelter.zones));
     if (this.gateBlocks()) list.push(GATE_OBSTACLE);
     this.activeObstacles = list;
     this.nav = new NavGrid(list);
@@ -1973,6 +2048,7 @@ export class CerrosGameEngine {
     gameAudio.unlock();
     this.inventory = createInitialInventory();
     this.shelter = createInitialShelter();
+    this.restedWave = 0;
     const mods = AGE_MODIFIERS[this.profile.ageGroup];
     this.maxHp = 100 + mods.maxHpBonus;
     this.hp = this.maxHp;
@@ -2095,6 +2171,9 @@ export class CerrosGameEngine {
     this.shelter = res.shelter;
     if (res.ok) {
       gameAudio.craft();
+      if (recipeId.startsWith('zona_')) {
+        this.rebuildActiveObstacles();
+      }
       if (recipeId === 'turret_build') this.world.turretGroup.visible = true;
       if (recipeId === 'floodlight_upgrade') {
         this.world.floodlight.intensity = 18 + this.shelter.floodlightLevel * 10;
@@ -2617,6 +2696,8 @@ export class CerrosGameEngine {
         return;
       }
     }
+    const zone = this.zoneHere();
+    if (zone) this.useZone(zone.id);
   }
 
   private disarmRaider(e: EnemyEntity) {
@@ -3356,6 +3437,10 @@ export class CerrosGameEngine {
         return l.rare ? '[E] Abrir alijo raro' : '[E] Saquear suministros';
       }
     }
+    const zone = this.zoneHere();
+    if (zone?.id === 'dormitorio') {
+      if (this.phase !== 'horde' && this.restedWave !== this.wave && (this.hp < this.maxHp || this.bleeding > 0)) return '[E] Descansar: recupera toda la salud';
+    } else if (zone) return `[E] Construir ${zone.name.toLowerCase()}: ${costText(zone.cost!)}`;
     const vt = findVaultTarget(this.px, this.pz, this.py, Math.sin(this.pYaw), Math.cos(this.pYaw), this.activeObstacles);
     if (vt) {
       return vt.isLedgeClimb ? '[Espacio] Escalar cornisa' : vt.obstacle.climbable ? '[Espacio] Trepar obstáculo' : '[Espacio] Saltar cobertura';
@@ -3419,6 +3504,7 @@ export class CerrosGameEngine {
     for (const r of this.repeats) r.of.update(r.animated);
     for (const m of this.merged) m.view(this.camera.position);
     this.lights.update(this.px, this.py + 1, this.pz, dt);
+    this.reflect();
     this.renderer.render(this.scene, this.camera);
 
     this.hudTimer += dt;
@@ -3463,6 +3549,7 @@ export class CerrosGameEngine {
     }
 
     this.animateGate(dt);
+    this.refuge?.update(this.simTime);
 
     // Flicker tunnel emergency lights
     for (let i = 0; i < this.world.tunnelLights.length; i++) {
@@ -3534,10 +3621,7 @@ export class CerrosGameEngine {
     this.scene.environmentIntensity = THREE.MathUtils.lerp(1, 0.45, effectiveNight);
     this.rimLight.intensity = THREE.MathUtils.lerp(0.55, 0.28, effectiveNight);
 
-    // Wet Bogotá asphalt reflection feel during rain!
-    const wet = this.district.look.ground ? 0 : this.rainIntensity;
-    this.world.groundMat.roughness = THREE.MathUtils.lerp(0.92, 0.36, wet);
-    this.world.groundMat.metalness = THREE.MathUtils.lerp(0.02, 0.22, wet);
+    this.ground.update(this.simTime, this.rainIntensity, _colSkyTmp);
 
     // Tactical flashlight following player shoulder & camera aim
     const fActive = this.flashlightOn && this.screen === 'playing';
@@ -3635,6 +3719,7 @@ export class CerrosGameEngine {
     this.recoil = THREE.MathUtils.damp(this.recoil, 0, 9, dt);
     this.bloom = Math.max(0, this.bloom - dt * 1.8);
     this.damageFlash = Math.max(0, this.damageFlash - dt * 3.0);
+    if (this.hasZone('enfermeria') && this.inRefuge() && this.damageFlash <= 0 && this.bleeding <= 0) this.hp = Math.min(this.maxHp, this.hp + 2 * dt);
     this.hitMarker = Math.max(0, this.hitMarker - dt * 1.4);
     this.squashY = THREE.MathUtils.damp(this.squashY, 1, 10, dt);
 
@@ -3709,7 +3794,7 @@ export class CerrosGameEngine {
       const wantSprint = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.virtualSprint) && moving && !this.isCrouching && !this.isAiming && !this.isGuarding && this.stamina > 8;
       this.isSprinting = wantSprint;
       if (wantSprint) this.stamina = Math.max(0, this.stamina - (this.perk('bermuda') ? 18.7 : 22) * dt);
-      else this.stamina = Math.min(this.maxStamina, this.stamina + (this.perk('camiseta') ? 23 : 20) * mods.staminaRegenMult * dt);
+      else this.stamina = Math.min(this.staminaCap(), this.stamina + (this.perk('camiseta') ? 23 : 20) * mods.staminaRegenMult * dt);
 
       const baseSpeed = this.listenMode ? 2.6 : this.isGuarding ? 3.2 : this.isCrouching ? 3.6 : wantSprint ? 8.4 : this.isAiming ? 3.8 : 5.7;
       this.slope = THREE.MathUtils.damp(this.slope, this.grounded ? this.slopeAt(this.px, this.py, this.pz, mx, mz) : 0, 8, dt);
@@ -3982,10 +4067,14 @@ export class CerrosGameEngine {
         }
         this.wave += 1;
         this.phase = 'explore';
-        this.phaseTimer = 28;
+        this.phaseTimer = 28 + (this.hasZone('vigia') ? VIGIA_SECONDS : 0);
+        if (this.hasZone('huerta')) {
+          this.inventory.herbs += 2;
+          this.inventory.bandages += 1;
+        }
         this.score += Math.round(200 * DIFFICULTY_META[this.difficulty].scoreMult);
         this.saveGameState();
-        this.showBanner(`Oleada superada · Partida guardada (Oleada ${this.wave})`);
+        this.showBanner(`Oleada superada · Partida guardada (Oleada ${this.wave})${this.hasZone('huerta') ? ' · Huerta: +2 hierbas, +1 vendaje' : ''}`);
         this.emitHud();
       }
     }
@@ -4768,7 +4857,7 @@ export class CerrosGameEngine {
                 e.stateTimer = 1.9;
                 e.posture = e.maxPosture;
                 e.hasToken = false;
-                this.stamina = Math.min(this.maxStamina, this.stamina + 25);
+                this.stamina = Math.min(this.staminaCap(), this.stamina + 25);
                 this.hitstopTimer = 0.065;
                 this.spawnBurst(this.px, this.py + 1.2, this.pz, 0xffd27a, 14, 4.5);
                 this.addCallout(e.x, e.y + 2.2, e.z, 'PARADA!', 'parry');
@@ -5078,7 +5167,7 @@ export class CerrosGameEngine {
       maxHp: this.maxHp,
       hpGhost: Math.round(this.hpGhost),
       stamina: Math.round(this.stamina),
-      maxStamina: this.maxStamina,
+      maxStamina: this.staminaCap(),
       posture: Math.round(this.posture),
       maxPosture: this.maxPosture,
       isGuarding: this.isGuarding,
@@ -5217,6 +5306,8 @@ export class CerrosGameEngine {
     this.playerRig.dispose();
     this.traffic?.dispose();
     this.unsettle();
+    this.refuge?.dispose();
+    this.ground.dispose();
     this.city?.dispose();
     this.world.dispose();
     this.textures.dispose();

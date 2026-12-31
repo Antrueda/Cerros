@@ -3,11 +3,11 @@ export type QualityChoice = QualityLevel | 'auto';
 
 export const QUALITY_LEVELS: QualityLevel[] = ['baja', 'media', 'alta'];
 
-/** Qué cambia en cada nivel. `shadow` es el lado del mapa de sombras (0 = sin sombras). */
-export const QUALITY: Record<QualityLevel, { pixels: number; shadow: number; lights: number; grass: number }> = {
-  baja: { pixels: 1, shadow: 0, lights: 3, grass: 0.45 },
-  media: { pixels: 1.4, shadow: 1024, lights: 6, grass: 0.75 },
-  alta: { pixels: 2, shadow: 2048, lights: 10, grass: 1 },
+/** Qué cambia en cada nivel. `shadow` es el lado del mapa de sombras (0 = sin sombras) y `mirror` el alto del reflejo en los charcos. */
+export const QUALITY: Record<QualityLevel, { pixels: number; shadow: number; lights: number; grass: number; mirror: number }> = {
+  baja: { pixels: 1, shadow: 0, lights: 3, grass: 0.45, mirror: 0 },
+  media: { pixels: 1.4, shadow: 1024, lights: 6, grass: 0.75, mirror: 256 },
+  alta: { pixels: 2, shadow: 2048, lights: 10, grass: 1, mirror: 512 },
 };
 
 /** Cada cuánto se juzga la fluidez, en segundos. */

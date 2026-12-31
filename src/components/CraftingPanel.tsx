@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
-import { canAffordRecipe, CRAFTING_RECIPES, WEAPON_META, WEAPON_SLOTS } from '../game/rules';
+import { canAffordRecipe, CRAFTING_RECIPES, RESOURCE_LABELS, WEAPON_META, WEAPON_SLOTS } from '../game/rules';
 import type { HudSnapshot, RecipeId, ResourceId, WeaponId } from '../game/types';
 
 interface CraftingPanelProps {
@@ -9,15 +9,6 @@ interface CraftingPanelProps {
   onCraft: (id: RecipeId) => string;
   onClose: () => void;
 }
-
-const RESOURCE_LABELS: Record<ResourceId, string> = {
-  scrap: 'Chatarra',
-  wood: 'Madera',
-  cloth: 'Tela',
-  alcohol: 'Alcohol',
-  gunpowder: 'Pólvora',
-  herbs: 'Hierbas',
-};
 
 export const CraftingPanel: React.FC<CraftingPanelProps> = ({ hud, onEquip, onCraft, onClose }) => {
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -132,6 +123,7 @@ export const CraftingPanel: React.FC<CraftingPanelProps> = ({ hud, onEquip, onCr
           {filtered.map((recipe) => {
             const affordable = canAffordRecipe(hud.inventory, recipe, hud.shelter);
             const installed =
+              hud.shelter.zones.some((z) => recipe.id === `zona_${z}`) ||
               (recipe.id === 'turret_build' && hud.shelter.turretBuilt) ||
               (recipe.id === 'mod_pistol_silencer' && hud.inventory.weaponMods.pistolSilencer) ||
               (recipe.id === 'mod_pistol_laser' && hud.inventory.weaponMods.pistolLaser) ||

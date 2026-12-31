@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 /** Piedra, ladrillo y cal pintados por código: se repiten sin costura y no pesan en la descarga. */
-export type StoneName = 'laja' | 'muro' | 'espiga' | 'cal' | 'liso';
+export type StoneName = 'losa' | 'laja' | 'muro' | 'espiga' | 'cal' | 'liso';
 
 const S = 512;
 type Rgb = [number, number, number];
@@ -72,6 +72,24 @@ const PAINT: Record<Exclude<StoneName, 'liso'>, Paint> = {
     const c = mix([150, 142, 126], stoneOf(MURO, id), joint).map((x) => x * (0.66 + 0.62 * g)) as Rgb;
     return [...c, joint * (0.45 + 0.55 * Math.min(1, edge * 1.6)) * (0.8 + 0.2 * g)];
   },
+  // Losas de andén de 60 cm, disparejas, con alguna partida y mugre en las juntas.
+  losa: (u, v) => {
+    const n = 5;
+    const x = u * n;
+    const y = v * n;
+    const i = Math.floor(x);
+    const j = Math.floor(y);
+    const id = hash(i, j, 81);
+    const g = grain(u, v, 83);
+    const edge = Math.min(x - i, y - j, i + 1 - x, j + 1 - y);
+    // Una de cada cinco está partida en diagonal.
+    const split = id > 0.8 ? Math.abs((x - i) * (id > 0.9 ? 1 : -1) + (id > 0.9 ? 0 : 1) - (y - j) + (noise(u, v, 40, 85) - 0.5) * 0.3) : 1;
+    const joint = step(0.012, 0.035, edge) * step(0.006, 0.03, split);
+    const dirt = step(0.45, 0.75, noise(u, v, 5, 87)) * 0.28 + (1 - step(0, 0.12, edge)) * 0.16;
+    const tone = 128 + id * 34;
+    const c = mix([58, 55, 48], [tone, tone * 0.975, tone * 0.92], joint).map((k) => k * (0.74 + 0.5 * g) * (1 - dirt)) as Rgb;
+    return [...c, joint * (0.7 + 0.12 * hash(i, j, 89) + 0.18 * g)];
+  },
   // Ladrillos de 1 × 2 en espiga: la hilera se corre una casilla por fila.
   espiga: (u, v) => {
     const n = 16;
@@ -131,11 +149,11 @@ function bake(paint: Paint, relief: number): { map: THREE.CanvasTexture; normalM
 }
 
 /** Apagados: el cielo de ceniza no deja nada tan claro como a pleno sol. */
-const TONE = { laja: '#a9a498', muro: '#a8988a', espiga: '#b09a94', cal: '#d6d2c8' };
+const TONE = { losa: '#b4afa4', laja: '#a9a498', muro: '#a8988a', espiga: '#b09a94', cal: '#d6d2c8' };
 
-export function stoneMaterials(): Map<string, THREE.MeshStandardMaterial> {
+export function stoneMaterials(names: readonly Exclude<StoneName, 'liso'>[]): Map<string, THREE.MeshStandardMaterial> {
   const out = new Map<string, THREE.MeshStandardMaterial>([['liso', new THREE.MeshStandardMaterial({ name: 'liso', roughness: 0.72 })]]);
-  for (const name of ['laja', 'muro', 'espiga', 'cal'] as const) {
+  for (const name of names) {
     out.set(name, new THREE.MeshStandardMaterial({ name, roughness: 0.9, color: TONE[name], ...bake(PAINT[name], name === 'cal' ? 0.9 : 2.2) }));
   }
   return out;

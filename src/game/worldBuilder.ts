@@ -93,7 +93,7 @@ function makeBogotaTaxi(w: number, d: number, h: number): THREE.Group {
 }
 
 /** Letrero pintado, con luz propia para que se lea de noche. */
-function makeSign(text: string, w: number, color: string, x: number, y: number, z: number, yaw: number): THREE.Mesh {
+export function makeSign(text: string, w: number, color: string, x: number, y: number, z: number, yaw: number): THREE.Mesh {
   const h = Math.max(0.5, w * 0.16);
   const cv = document.createElement('canvas');
   cv.width = 512;
@@ -378,6 +378,7 @@ export function buildBogotaWorld(textures: ProceduralTexturePack, district: Dist
   patio.position.set(0, 0.025, 22);
   patio.receiveShadow = true;
   home.add(patio);
+  legacy.push(patio);
 
   // Faded yellow Colombian road lane markings along Avenida Séptima
   const stripeMat = new THREE.MeshStandardMaterial({

@@ -310,6 +310,8 @@ function plants(b: Batch, district: District, rnd: () => number) {
       if (!freeSpot(district, x, z, 0.02) || Math.hypot(x, z - 10.6) < 3 || district.passages.some((p) => Math.hypot(x - p.x, z - p.z) < 2.4)) continue;
       const k = rnd();
       const s = 0.7 + rnd() * 0.6;
+      // En el patio del refugio alguien arranca las matas grandes.
+      if (district.id === 'centro' && k >= 0.72 && Math.abs(x) < 10.8 && z > 12.8 && z < 31.4) continue;
       if (k < 0.72) b.add('Grass_Common_Tall', place(x, 0, z, rnd() * 6.28, s * 0.6, s * 0.27, s * 0.6), DRY, 'pasto');
       else if (k < 0.86) b.add('Fern_1', place(x, 0, z, rnd() * 6.28, s * 0.13, s * 0.22, s * 0.13), OLIVE, 'planta');
       else if (k < 0.94) b.add('Plant_1_Big', place(x, 0, z, rnd() * 6.28, s * 0.25, s * 0.25, s * 0.25), OLIVE, 'planta');
@@ -415,7 +417,18 @@ const OLIVE = new THREE.Color(0.62, 0.5, 0.42);
 const DRY = new THREE.Color(0.72, 0.42, 0.3);
 
 function street(b: Batch, look: DistrictLook, rnd: () => number) {
-  for (const [x, z, yaw] of look.sidewalks) b.add('Sidewalk_Straight_3m', place(x, 0.07, z, yaw, 1, 0.5, 1));
+  for (const [x, z, yaw] of look.sidewalks) {
+    b.add('Sidewalk_Straight_3m', place(x, 0.07, z, yaw, 1, 0.5, 1), CURB);
+    // Encima del andén del kit: losas y la línea táctil, dejando ver el sardinel.
+    const nx = Math.round(Math.sin(yaw));
+    const nz = Math.round(Math.cos(yaw));
+    const strip = (from: number, to: number, y: number, tint: THREE.Color, metres: number) => {
+      const mid = (from + to) / 2;
+      b.box('losa', x + nx * mid, y, z + nz * mid, nx ? to - from : 3, 0.012, nz ? to - from : 3, tint, metres);
+    };
+    strip(-1.5, 1.28, 0.072, WHITE, 3);
+    strip(0.35, 0.75, 0.077, TACTILE, 1);
+  }
   for (const [x, z] of look.crosswalks) {
     for (const dx of [-5.1, 0, 5.1]) b.add('Decal_Crosswalk', place(x + dx, 0.15 + 0.035, z, Math.PI / 2, 0.75, 1, 0.94), WORN);
   }
@@ -424,6 +437,40 @@ function street(b: Batch, look: DistrictLook, rnd: () => number) {
   for (const [x, z] of look.bollards) b.add('Prop_Bollard', place(x, 0.05, z, 0, 1.2, 1.1, 1.2));
 }
 const WORN = new THREE.Color(0.62, 0.6, 0.56);
+const CURB = new THREE.Color(0.62, 0.6, 0.56);
+const TACTILE = new THREE.Color(1.5, 1.05, 0.3);
+
+/** Sombra de contacto: oscurece el piso al pie de cada cosa, para que nada parezca flotar. */
+function contactShadows(d: District): THREE.Mesh {
+  const pos: number[] = [];
+  const col: number[] = [];
+  const idx: number[] = [];
+  for (const ob of d.obstacles) {
+    if ((ob.y ?? 0) > 0.1 || /_step_|^grada_|^mons_step|^azo_|^cerro/.test(ob.id)) continue;
+    const y = groundAt(d, ob.x, ob.z) + 0.034;
+    const reach = Math.min(1.1, 0.35 + ob.h * 0.14);
+    const [w, l] = [ob.w / 2 - 0.05, ob.d / 2 - 0.05];
+    const base = pos.length / 3;
+    for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      pos.push(ob.x + sx * w, y, ob.z + sz * l, ob.x + sx * (w + reach), y, ob.z + sz * (l + reach));
+      col.push(0, 0, 0, 0.62, 0, 0, 0, 0);
+    }
+    for (let i = 0; i < 4; i++) {
+      const a = base + i * 2;
+      const c = base + ((i + 1) % 4) * 2;
+      idx.push(a, c, a + 1, c, c + 1, a + 1);
+    }
+    // Debajo de carros y buses, que no llegan al piso.
+    if (ob.car || ob.kind === 'workbench') idx.push(base, base + 4, base + 2, base, base + 6, base + 4);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
+  geo.setIndex(idx);
+  const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ name: 'contacto', vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }));
+  mesh.name = 'contacto';
+  return mesh;
+}
 
 /** Hojas y pasto se mecen en la tarjeta gráfica, más cuanto más altos. */
 function sway(mat: THREE.MeshStandardMaterial, wind: { value: number }, amount: string) {
@@ -447,7 +494,7 @@ export async function loadCity(district: District, maxAnisotropy: number): Promi
     pieces.set(node.name, list);
   }
   const rnd = seeded(1538);
-  const stones = district.look.paved ? stoneMaterials() : new Map<string, THREE.MeshStandardMaterial>();
+  const stones = stoneMaterials(district.look.pines ? ['laja', 'muro', 'espiga', 'cal'] : ['losa', 'espiga']);
   const b = new Batch(pieces, stones);
   // Cara que mira al mapa: en el borde es la única que se ve.
   const inner = (x: number, z: number) => (Math.abs(x) > Math.abs(z) ? (x < 0 ? 1 : 3) : z > 0 ? 2 : 0);
@@ -462,10 +509,12 @@ export async function loadCity(district: District, maxAnisotropy: number): Promi
     building(b, { x, z, w, d, h, color }, style, [inner(x, z)], -1, rnd);
   }
   street(b, district.look, rnd);
+  if (district.id === 'centro') b.box('espiga', 0, 0.02, 22, 21.6, 0.04, 18.6, new THREE.Color(0.6, 0.62, 0.6), 2.4);
   plants(b, district, rnd);
 
   const group = new THREE.Group();
   b.build(group);
+  group.add(contactShadows(district));
   const wind = { value: 0 };
   sway(b.material('hojas'), wind, '0.008');
   sway(b.material('pino'), wind, '0.005');
@@ -498,7 +547,7 @@ export async function loadCity(district: District, maxAnisotropy: number): Promi
       for (const m of group.children as THREE.Mesh[]) if (m.name === 'ciudad_pasto') m.geometry.setDrawRange(0, Math.round((m.geometry.index!.count / size) * share) * size);
     },
     dispose() {
-      group.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+      group.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); if (m.name === 'contacto') (m.material as THREE.Material).dispose(); });
       for (const list of pieces.values()) for (const m of list) m.geometry.dispose();
       all.forEach((m) => m.dispose());
       textures.forEach((t) => t.dispose());

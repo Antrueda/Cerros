@@ -25,7 +25,21 @@ import type {
   TimeOfDayPhase,
   WeaponId,
   ZiplineDef,
+  ZoneId,
+  ZoneRecipeId,
 } from './types';
+
+export const RESOURCE_LABELS: Record<ResourceId, string> = {
+  scrap: 'Chatarra',
+  wood: 'Madera',
+  cloth: 'Tela',
+  alcohol: 'Alcohol',
+  gunpowder: 'Pólvora',
+  herbs: 'Hierbas',
+};
+
+export const costText = (cost: CraftingRecipe['cost']) =>
+  (Object.entries(cost) as Array<[ResourceId, number]>).map(([res, n]) => `${n} ${RESOURCE_LABELS[res].toLowerCase()}`).join(', ');
 
 export const DIFFICULTY_META: Record<
   DifficultyId,
@@ -631,9 +645,24 @@ export function createInitialShelter(): ShelterState {
     barricadeLevel: 1,
     turretBuilt: false,
     floodlightLevel: 1,
+    zones: ['dormitorio', 'taller'],
     gateShut: true,
   };
 }
+
+export type { ZoneId } from './types';
+
+/** Zonas del refugio. Las que no tienen costo están desde el comienzo; `perk` es lo que gana quien la construye. */
+export const REFUGE_ZONES: ReadonlyArray<{ id: ZoneId; name: string; x: number; z: number; lot: [number, number]; perk: string; cost?: CraftingRecipe['cost'] }> = [
+  { id: 'dormitorio', name: 'Dormitorio', x: -8.3, z: 28.4, lot: [4.4, 5], perk: 'Descansar recupera toda la salud, una vez por oleada.' },
+  { id: 'taller', name: 'Taller', x: -7, z: 20.6, lot: [4, 3], perk: 'Banco para fabricar y cambiar de arma.' },
+  { id: 'cocina', name: 'Cocina', x: 8.3, z: 28.3, lot: [4.4, 5], perk: '+20 de resistencia para correr y pelear.', cost: { wood: 3, scrap: 2 } },
+  { id: 'enfermeria', name: 'Enfermería', x: 9.2, z: 21.8, lot: [2.8, 4.2], perk: 'Dentro del refugio la salud se recupera sola.', cost: { wood: 2, cloth: 3, alcohol: 1 } },
+  { id: 'huerta', name: 'Huerta', x: 7.7, z: 15.6, lot: [5.4, 5], perk: '2 hierbas y 1 vendaje después de cada oleada.', cost: { wood: 3, cloth: 1, herbs: 2 } },
+  { id: 'vigia', name: 'Puesto de vigía', x: -9.4, z: 15.6, lot: [2.4, 5], perk: 'Torre para disparar por encima del muro y 15 segundos más antes de cada oleada.', cost: { wood: 5, scrap: 3 } },
+];
+export const COCINA_STAMINA = 20;
+export const VIGIA_SECONDS = 15;
 
 /** Hojas cerradas del portón, entre los dos muros del frente. */
 export const GATE_OBSTACLE: BoxObstacle = { id: 'porton', x: 0, z: 12.2, w: 7, d: 0.4, h: 2.9, kind: 'wall' };
@@ -798,6 +827,7 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     category: 'refugio',
     cost: { scrap: 2, cloth: 1, alcohol: 1 },
   },
+  ...REFUGE_ZONES.flatMap((z): CraftingRecipe[] => (z.cost ? [{ id: `zona_${z.id}` as RecipeId, name: `Construir ${z.name.toLowerCase()}`, description: z.perk, category: 'refugio', cost: z.cost }] : [])),
 ];
 
 export type WeaponSlot = keyof Loadout;
@@ -966,6 +996,7 @@ export function isRecipeOwnedOrMaxed(
   inv: Inventory,
   shelter?: ShelterState
 ): boolean {
+  if (shelter?.zones.some((z) => recipeId === `zona_${z}`)) return true;
   if (recipeId === 'turret_build' && shelter?.turretBuilt) return true;
   if (recipeId === 'melee_upgrade' && inv.meleeLevel >= 4) return true;
   if (recipeId === 'floodlight_upgrade' && shelter && shelter.floodlightLevel >= 3) return true;
@@ -1010,7 +1041,13 @@ export function applyCraftRecipe(
     nextInv[res] -= amt;
   }
 
-  switch (recipeId) {
+  const zone = REFUGE_ZONES.find((z) => recipeId === `zona_${z.id}`);
+  if (zone) {
+    nextShelter.zones = [...shelter.zones, zone.id];
+    return { ok: true, inventory: nextInv, shelter: nextShelter, message: `Construiste: ${zone.name.toLowerCase()}. ${zone.perk}` };
+  }
+
+  switch (recipeId as Exclude<RecipeId, ZoneRecipeId>) {
     case 'bandage':
       nextInv.bandages += 1;
       return { ok: true, inventory: nextInv, shelter: nextShelter, message: 'Vendaje fabricado (+1).' };
