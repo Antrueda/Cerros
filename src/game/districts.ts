@@ -48,6 +48,8 @@ export interface DistrictLook {
   /** Niebla de más al pie del cerro; se abre al subir. */
   mist?: number;
   lamps: Array<[number, number]>;
+  /** Canecas con fuego en la calle. */
+  fires: Array<[number, number]>;
   sidewalks: Array<[x: number, z: number, yaw: number]>;
   crosswalks: Array<[number, number]>;
   manholes: Array<[number, number]>;
@@ -136,6 +138,7 @@ const CENTRO: District = {
       [-16, 15, 1.1], [15, 22, 1.3], [19, 10, 1.0], [-12, -42, 1.4], [14, -44, 1.3], [-14, -52, 1.5], [15, -52, 1.5],
       [-30, 8, 1.5], [30, -14, 1.45], [-10, 38, 1.3], [12, 38, 1.2], [-9.8, -8, 0.9], [-28, 1, 1.1], [41, 2, 1.3], [-10, -30, 1.0],
     ],
+    fires: [[-13, -12.4], [13, 0], [2.4, -30]],
     lamps: [[-8.8, 4], [8.8, 4], [-8.8, -10], [8.8, -10], [-8.8, -22], [8.8, -22]],
     // Andenes a los dos lados de la Séptima, con el bordillo hacia la calzada.
     sidewalks: row(7.5, -30, -3).flatMap((z): Array<[number, number, number]> =>
@@ -349,6 +352,7 @@ const CHAPINERO: District = {
       [-13, -18, 1.3], [13, -18, 1.35], [28.6, 5, 1.2], [27.2, -4.4, 1.4], [31.6, 23, 1.1], [-31.4, 9.6, 1.1], [-29.6, -22, 1.2],
       [30.4, -27, 1.2], [-21, 5.4, 0.9], [23, -7.6, 1], [-11.4, -11.6, 0.9], [11.6, -30.4, 0.9],
     ],
+    fires: [[-5, -28], [14, 24], [4, 4]],
     lamps: [[-6, 28], [6, 21], [-6, 14], [6, 3], [-6, -4], [-19.4, -12.6], [19.4, -12.6], [-11, -30], [11.4, -28]],
     sidewalks: [
       ...row(32.5, -9, -3).flatMap((z): Array<[number, number, number]> => [[-7, z, EAST], [7, z, -EAST]]),
@@ -528,6 +532,7 @@ const MONSERRATE: District = {
     ],
     houses: [[-22, -27.4, -11, false], [22, -26, -11, true], [22, -55, -38, false]],
     mist: 0.013,
+    fires: [[-15, 18], [10, -15], [6, -32]],
     lamps: [[-6.4, 47], [12, 30], [-12, 12], [19, -6.6], [-0.6, -24.6], [-6.6, -30.4], [18.6, -36]],
     sidewalks: [], crosswalks: [], manholes: [], drains: [], bollards: [], laneDashes: [],
     peaks: [[-92, -30, 52, 62], [-96, 40, 44, 40], [96, -44, 54, 70], [98, 30, 44, 44], [-30, -112, 56, 74], [40, -116, 56, 82]],

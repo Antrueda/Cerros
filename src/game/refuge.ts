@@ -3,6 +3,7 @@ import { makeSign } from './worldBuilder';
 import { mergeStatic, type MergedWorld } from './merge';
 import { flight } from './stairs';
 import { REFUGE_ZONES, type ZoneId } from './rules';
+import { buildPlume } from './particles';
 import type { BoxObstacle } from './types';
 
 const TOWER = { x: -9.4, z: 14.2, y: 3 };
@@ -81,6 +82,11 @@ export function buildRefuge(woodMap: THREE.Texture): RefugeVisual {
         l.position.set(x, y, z);
         g.add(l);
         lights.push({ light: l, power, fire });
+      },
+      plume: (wide: number, tall: number, flames: number, smoke: number, x: number, y: number, z: number) => {
+        const p = buildPlume(wide, tall, flames, smoke);
+        p.position.set(x, y, z);
+        g.add(p);
       },
       /** Techo de lona o zinc sobre postes, con caída hacia el patio. */
       roof: (mat: THREE.Material, x: number, z: number, w: number, d: number, back: number, front: number, side: 1 | -1, zinc = false) => {
@@ -162,11 +168,12 @@ export function buildRefuge(woodMap: THREE.Texture): RefugeVisual {
       // Estufa hecha con media caneca sobre ladrillo.
       k.box(paint('#7d4433', 0.95), 10.15, 0.3, 27, 0.9, 0.6, 1.5);
       k.put(new THREE.CylinderGeometry(0.34, 0.34, 1.3, 16, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).rotateY(Math.PI / 2), metal, 10.15, 0.6, 27);
-      k.box(glow('#ff4708', 0.9), 9.68, 0.36, 27, 0.02, 0.2, 0.6);
+      k.box(glow('#ff4708', 2.2), 9.68, 0.36, 27, 0.02, 0.2, 0.6);
       k.box(paint('#1d1d1c', 0.6, 0.6), 10.15, 0.95, 27, 0.75, 0.04, 1.3);
       k.can(paint('#30302e', 0.45, 0.6), 10.15, 1.12, 26.72, 0.2, 0.28, 0.22);
       k.can(paint('#8a8f8c', 0.35, 0.8), 10.15, 1.07, 27.32, 0.15, 0.2);
       k.can(metal, 10.45, 2.05, 27, 0.07, 2.1);
+      k.plume(0.05, 0.1, 0, 8, 10.45, 3.1, 27);
       k.lamp(9.3, 1, 27, '#ff8a3c', 7, 7, true);
       // Mesa con platos, bancas y un anaquel con frascos.
       k.box(wood, 6.9, 0.76, 27.2, 0.95, 0.06, 1.9);

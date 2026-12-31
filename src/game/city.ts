@@ -47,12 +47,27 @@ class Batch {
     for (let i = 0; i < idx.count; i++) s.idx.push(base + idx.getX(i));
   }
 
-  add(name: string, m: THREE.Matrix4, tint = WHITE, only?: string) {
+  /** `lit`: alguien dejó la luz prendida detrás de ese vidrio. */
+  add(name: string, m: THREE.Matrix4, tint = WHITE, only?: string, lit = false) {
     for (const mesh of this.pieces.get(name)!) {
-      const mat = mesh.material as THREE.MeshStandardMaterial;
+      const own = mesh.material as THREE.MeshStandardMaterial;
+      const mat = lit && own.name === 'interior' ? this.lamp(own) : own;
       // El color de la fachada solo pinta el ladrillo; molduras y metal conservan el suyo.
       this.push(mesh.geometry, mat, m, !only || mat.name === only ? tint : WHITE);
     }
+  }
+
+  private lamp(room: THREE.MeshStandardMaterial) {
+    let m = this.stones.get('interior_luz');
+    if (!m) {
+      m = room.clone();
+      m.name = 'interior_luz';
+      m.emissive.set('#ffa552');
+      m.emissiveMap = null;
+      m.emissiveIntensity = 1.15;
+      this.stones.set(m.name, m);
+    }
+    return m;
   }
 
   /** Caja con la textura a escala real, sin estirarse. */
@@ -161,7 +176,9 @@ const FACES = [
   { yaw: -Math.PI / 2, nx: -1, nz: 0 },
 ];
 
-interface FacadeOptions { style: Style; tint: THREE.Color; windows: boolean; door: boolean; rnd: () => number }
+const WINDOW = /Window/;
+/** `lamps` es otro azar, para que prender ventanas no mueva lo demás de sitio. */
+interface FacadeOptions { style: Style; tint: THREE.Color; windows: boolean; door: boolean; rnd: () => number; lamps: () => number }
 
 function facade(b: Batch, ob: { x: number; z: number; w: number; d: number; h: number; y?: number }, face: (typeof FACES)[number], o: FacadeOptions) {
   const length = face.nx ? ob.d : ob.w;
@@ -171,7 +188,7 @@ function facade(b: Batch, ob: { x: number; z: number; w: number; d: number; h: n
   const right = { x: Math.cos(face.yaw), z: -Math.sin(face.yaw) };
   const put = (name: string, col: number, span: number, y: number) => {
     const s = (col + span / 2 - cols / 2) * 2 * sx;
-    b.add(name, place(cx + right.x * s, (ob.y ?? 0) + y * sy, cz + right.z * s, face.yaw, sx, sy, 1), o.tint, 'ladrillo');
+    b.add(name, place(cx + right.x * s, (ob.y ?? 0) + y * sy, cz + right.z * s, face.yaw, sx, sy, 1), o.tint, 'ladrillo', y > 0 && WINDOW.test(name) && o.lamps() < 0.11);
   };
   const doorCol = o.door ? Math.floor(cols / 2) : -1;
   for (let f = 0; f < floors; f++) {
@@ -204,6 +221,7 @@ function facade(b: Batch, ob: { x: number; z: number; w: number; d: number; h: n
 
 function building(b: Batch, ob: { x: number; z: number; w: number; d: number; h: number; color?: string }, style: Style, faces: number[], door: number, rnd: () => number) {
   const tint = paint(ob.color);
+  const lamps = seeded(Math.round(ob.x * 71 + ob.z * 131 + ob.h * 7) + 9000);
   // Relleno oscuro detrás de las ventanas y azotea hundida tras la cornisa.
   b.box('concreto', ob.x, (ob.h - 0.5) / 2, ob.z, ob.w - 0.5, ob.h - 0.5, ob.d - 0.5, new THREE.Color(0.35, 0.34, 0.33));
   // En el borde del mapa, los costados y la espalda son muro liso.
@@ -212,7 +230,7 @@ function building(b: Batch, ob: { x: number; z: number; w: number; d: number; h:
     const { nx, nz } = FACES[faces[0]];
     b.box('ladrillo', ob.x - nx * 0.25, ob.h / 2 - 0.2, ob.z - nz * 0.25, ob.w - 0.02 - Math.abs(nx) * 0.5, ob.h - 0.4, ob.d - 0.02 - Math.abs(nz) * 0.5, tint, 2);
   }
-  for (const i of faces) facade(b, ob, FACES[i], { style, tint, windows: true, door: i === door, rnd });
+  for (const i of faces) facade(b, ob, FACES[i], { style, tint, windows: true, door: i === door, rnd, lamps });
 }
 
 function walls(b: Batch, ob: BoxObstacle) {

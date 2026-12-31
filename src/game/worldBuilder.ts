@@ -4,6 +4,7 @@ import type { InteractiveDoorDef, ZiplineDef } from './types';
 import { groundAt, type District, type Passage } from './districts';
 import { BAR_RADIUS } from './avatar';
 import { ridePoint, ZIP_CABLE } from './rules';
+import { beamMaterial } from './particles';
 import { buildLampGlow } from './sky';
 import { CITY_KINDS } from './city';
 import { FLOODED_PARK_BOUNDS, MONSERRATE_SUMMIT, SHELTER_GATE, WORKBENCH_POS } from './worldData';
@@ -826,7 +827,7 @@ export function buildBogotaWorld(textures: ProceduralTexturePack, district: Dist
   pole.position.set(5.4, 3.6, 13.8);
   const lampHead = new THREE.Mesh(
     new THREE.BoxGeometry(0.9, 0.45, 0.4),
-    new THREE.MeshStandardMaterial({ color: 0xffe09c, emissive: 0xffb84a, emissiveIntensity: 1.5 })
+    new THREE.MeshStandardMaterial({ color: 0xffe09c, emissive: 0xffb84a, emissiveIntensity: 3.4 })
   );
   lampHead.position.set(5.4, 7.2, 13.5);
   lampHead.rotation.x = 0.45;
@@ -834,7 +835,7 @@ export function buildBogotaWorld(textures: ProceduralTexturePack, district: Dist
   floodlight.position.set(5.4, 6.8, 12.2);
   const floodlightBeam = new THREE.Mesh(
     new THREE.ConeGeometry(7.2, 11.5, 16, 1, true),
-    new THREE.MeshBasicMaterial({ color: 0xffd07a, transparent: true, opacity: 0.055, side: THREE.DoubleSide, depthWrite: false })
+    beamMaterial(0xffd07a, 0.3)
   );
   floodlightBeam.position.set(5.4, 3.5, 9.5);
   floodlightBeam.rotation.x = -0.35;
@@ -868,7 +869,7 @@ export function buildBogotaWorld(textures: ProceduralTexturePack, district: Dist
     arm.position.set(lx + (lx < 0 ? 0.6 : -0.6), ly + 6.1, lz);
     const bulb = new THREE.Mesh(
       new THREE.BoxGeometry(0.45, 0.1, 0.22),
-      new THREE.MeshStandardMaterial({ color: 0xffd28c, emissive: 0xd98a2b, emissiveIntensity: 0.7 })
+      new THREE.MeshStandardMaterial({ color: 0xffd28c, emissive: 0xffa640, emissiveIntensity: 3.2 })
     );
     bulb.position.set(lx + (lx < 0 ? 1.15 : -1.15), ly + 6.02, lz);
     group.add(post, arm, bulb);

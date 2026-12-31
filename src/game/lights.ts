@@ -18,7 +18,23 @@ const shown = (o: THREE.Object3D | null, scene: THREE.Object3D): boolean => {
 export class LightPool {
   private slots: { light: THREE.PointLight; from: THREE.PointLight | null; k: number }[] = [];
   private sources: THREE.PointLight[] = [];
+  private spark = { x: 0, y: 0, z: 0, color: new THREE.Color(), power: 0, reach: 1 };
   constructor(private scene: THREE.Scene) {}
+
+  /** Las que alumbran ahora mismo. */
+  get lit(): THREE.PointLight[] {
+    return this.slots.map((s) => s.light);
+  }
+
+  /** Fogonazo de un disparo o una explosión: toma prestada una luz por un instante. */
+  flash(at: { x: number; y: number; z: number }, color: number, power: number, reach: number) {
+    this.spark.x = at.x;
+    this.spark.y = at.y;
+    this.spark.z = at.z;
+    this.spark.color.setHex(color);
+    this.spark.power = power;
+    this.spark.reach = reach;
+  }
 
   resize(count: number) {
     while (this.slots.length > count) this.scene.remove(this.slots.pop()!.light);
@@ -67,6 +83,16 @@ export class LightPool {
       light.decay = from.decay;
       light.position.setFromMatrixPosition(from.matrixWorld);
       light.intensity = from.intensity * s.k;
+    }
+    if (this.spark.power > 0.4) {
+      // La más débil presta su lugar.
+      const { light } = this.slots.reduce((a, b) => (b.light.intensity < a.light.intensity ? b : a));
+      light.position.set(this.spark.x, this.spark.y, this.spark.z);
+      light.color.copy(this.spark.color);
+      light.intensity = this.spark.power;
+      light.distance = this.spark.reach;
+      light.decay = 1.5;
+      this.spark.power *= Math.exp(-dt * 22);
     }
   }
 }

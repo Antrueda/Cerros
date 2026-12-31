@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { flashSprite } from './particles';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { CharacterProfile, EnemyType, WeaponId, WeaponModState } from './types';
 
@@ -906,7 +907,7 @@ export interface AllyRig {
   leftLeg: THREE.Group;
   rightLeg: THREE.Group;
   gun: THREE.Group;
-  muzzleFlash: THREE.Mesh;
+  muzzleFlash: THREE.Sprite;
 }
 
 export function buildAllyMesh(shadowMap?: THREE.Texture): AllyRig {
@@ -976,10 +977,7 @@ export function buildAllyMesh(shadowMap?: THREE.Texture): AllyRig {
   gunGroup.rotation.x = 0.25;
   rightArm.add(gunGroup);
 
-  const muzzleFlash = new THREE.Mesh(
-    new THREE.SphereGeometry(0.095, 8, 8),
-    new THREE.MeshBasicMaterial({ color: 0xffd26a })
-  );
+  const muzzleFlash = flashSprite(0.7);
   muzzleFlash.position.set(0, 0.03, 0.58);
   muzzleFlash.visible = false;
   gunGroup.add(muzzleFlash);

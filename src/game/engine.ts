@@ -121,6 +121,8 @@ import { DISTRICTS, type District, type Passage } from './districts';
 import { buildSky, buildSplashes } from './sky';
 import { loadCity, type CityVisual } from './city';
 import { mergeStatic, Repeats, type MergedWorld } from './merge';
+import { Finish } from './finish';
+import { animateFlames, beamMaterial, buildBonfires, buildDrift, buildPlume, flashSprite, spinFlash, type Bonfires } from './particles';
 import { LightPool } from './lights';
 import { buildRefuge, zoneObstacles, type RefugeVisual } from './refuge';
 import { wetGround, type WetGround } from './wetGround';
@@ -306,6 +308,9 @@ const _UP = new THREE.Vector3(0, 1, 0);
 const _colDuskSky = new THREE.Color('#666257');
 const _colNightSky = new THREE.Color('#182029');
 const _colDawnSky = new THREE.Color('#7a6c5d');
+const _sunDusk = new THREE.Color('#ffc98c');
+const _sunDawn = new THREE.Color('#ffd9c0');
+const _sunNight = new THREE.Color('#a9c4ff');
 const _colSkyTmp = new THREE.Color();
 
 export class CerrosGameEngine {
@@ -334,6 +339,10 @@ export class CerrosGameEngine {
   private merged: MergedWorld[] = [];
   private lights!: LightPool;
   private refuge: RefugeVisual | null = null;
+  private bonfires: Bonfires | null = null;
+  private drift = buildDrift(420);
+  private finish!: Finish;
+  private night = 0;
   /** Última oleada en la que se durmió. */
   private restedWave = 0;
   private ground!: WetGround;
@@ -494,7 +503,7 @@ export class CerrosGameEngine {
   /** Lo que se dejó construido en cada barrio. */
   private left = new Map<DistrictId, { barricades: PlacedBarricade[]; turrets: PlacedTurret[]; traps: TrapEntity[] }>();
   private activeObstacles: BoxObstacle[] = [...this.district.obstacles];
-  private muzzleFlashMesh: THREE.Mesh;
+  private muzzleFlashMesh: THREE.Sprite;
   private muzzleFlashTimer = 0;
   private tracerLine: THREE.Line;
   private tracerTimer = 0;
@@ -627,7 +636,7 @@ export class CerrosGameEngine {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
@@ -635,6 +644,7 @@ export class CerrosGameEngine {
     this.renderer.domElement.dataset.testid = 'game-canvas';
     container.appendChild(this.renderer.domElement);
 
+    this.finish = new Finish(this.renderer);
     this.scene = new THREE.Scene();
     this.lights = new LightPool(this.scene);
     this.scene.background = new THREE.Color('#5a5b54');
@@ -683,7 +693,7 @@ export class CerrosGameEngine {
 
     this.flashlightCone = new THREE.Mesh(
       new THREE.ConeGeometry(2.6, 10.5, 14, 1, true),
-      new THREE.MeshBasicMaterial({ color: 0xffe8b8, transparent: true, opacity: 0.045, side: THREE.DoubleSide, depthWrite: false })
+      beamMaterial(0xffe8b8, 0.2)
     );
     this.flashlightCone.rotation.x = Math.PI / 2;
     this.scene.add(this.flashlightCone);
@@ -692,7 +702,7 @@ export class CerrosGameEngine {
     this.textures = createProceduralTextures(this.renderer.capabilities.getMaxAnisotropy());
     this.world = buildBogotaWorld(this.textures, this.district);
     this.ground = wetGround(this.world.groundMat, !!this.district.look.ground);
-    this.scene.add(this.world.group, this.sky.mesh, this.splashes.points);
+    this.scene.add(this.world.group, this.sky.mesh, this.splashes.points, this.drift.points);
     this.applyQuality();
     void this.dressDistrict();
     this.curtain = document.createElement('div');
@@ -767,11 +777,7 @@ export class CerrosGameEngine {
     this.scene.add(this.rainLines);
 
     // Muzzle flash & bullet tracer
-    this.muzzleFlashMesh = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.24, 0),
-      new THREE.MeshBasicMaterial({ color: 0xffd27a })
-    );
-    this.muzzleFlashMesh.visible = false;
+    this.muzzleFlashMesh = flashSprite(0.75);
     this.scene.add(this.muzzleFlashMesh);
 
     const tGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
@@ -874,6 +880,10 @@ export class CerrosGameEngine {
       this.scene.add(this.refuge.group);
     }
     this.refuge?.show(this.shelter.zones);
+    if (!this.bonfires) {
+      this.bonfires = buildBonfires(this.fireSpots());
+      this.scene.add(this.bonfires.group);
+    }
     // Lo que se mueve entero también se junta, cada cosa por su lado.
     const rigid = [...w.gateLeaves, ...w.cabins, ...Object.values(w.trolleys), ...w.sporeGroups, ...w.doorVisuals.map((d) => d.pivot)];
     const still = rigid.map((o) => mergeStatic(o, []));
@@ -885,12 +895,33 @@ export class CerrosGameEngine {
     this.applyQuality();
   }
 
+  /** Dibuja el cuadro: con acabado de cine, o directo en calidad Baja. */
+  private present() {
+    const { film } = QUALITY[this.quality];
+    if (!film) { this.renderer.render(this.scene, this.camera); return; }
+    this.finish.render(this.scene, this.camera, this.lights.lit, {
+      night: this.night,
+      mist: this.inTunnel ? 0.012 : 0.012 + this.rainIntensity * 0.016 + this.night * 0.012 + (this.district.look.mist ?? 0),
+      floor: this.floorY,
+      sky: this.scene.background as THREE.Color,
+      time: this.simTime,
+      dawn: this.timeOfDayPhase === 'amanecer',
+      tunnel: this.inTunnel,
+    }, film);
+  }
+
   /** Reflejo en los charcos: solo a ras de calle, que es donde se ven. */
   private reflect() {
+    // Sin mapa de sombras todavía (arranque o cambio de calidad) el reflejo se salta un cuadro.
+    if (this.renderer.shadowMap.enabled && this.sunLight.castShadow && !this.sunLight.shadow.map) return;
     const seen = this.floorMeshes.length > 0 && !this.district.look.ground && !this.inTunnel && this.camera.position.y < 9;
     this.ground.mirror(this.renderer, this.scene, this.camera, seen ? QUALITY[this.quality].mirror : 0, [
-      ...this.floorMeshes, this.rainLines, this.splashes.points, this.flashlightCone, this.particleMesh,
+      ...this.floorMeshes, this.rainLines, this.splashes.points, this.drift.points, this.flashlightCone, this.particleMesh,
     ]);
+  }
+
+  private fireSpots() {
+    return this.district.look.fires.map(([x, z]): [number, number, number] => [x, floorUnder(x, z, 99, this.district.obstacles), z]);
   }
 
   private hasZone(id: ZoneId) {
@@ -967,6 +998,8 @@ export class CerrosGameEngine {
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, q.pixels));
     this.lights.resize(q.lights);
     this.city?.setGrass(q.grass);
+    this.drift.share(q.air);
+    if (!q.film) this.finish.rest();
     const { shadow } = this.sunLight;
     this.sunLight.castShadow = !this.isSoftwareGl && q.shadow > 0;
     if (q.shadow && shadow.mapSize.x !== q.shadow) {
@@ -1011,6 +1044,8 @@ export class CerrosGameEngine {
     this.unsettle();
     this.refuge?.dispose();
     this.refuge = null;
+    this.bonfires?.dispose();
+    this.bonfires = null;
     this.floorMeshes = [];
     this.city?.dispose();
     this.city = null;
@@ -1745,6 +1780,7 @@ export class CerrosGameEngine {
       list.push(b.obstacle);
     }
     if (this.district.id === 'centro') list.push(...zoneObstacles(this.shelter.zones));
+    this.fireSpots().forEach(([x, y, z], i) => list.push({ id: `fuego_${i}`, x, y, z, w: 0.6, d: 0.6, h: 0.9, kind: 'crate' }));
     if (this.gateBlocks()) list.push(GATE_OBSTACLE);
     this.activeObstacles = list;
     this.nav = new NavGrid(list);
@@ -2923,6 +2959,8 @@ export class CerrosGameEngine {
       this.muzzleFlashMesh.position.copy(muzzle);
       this.muzzleFlashMesh.visible = true;
       this.muzzleFlashTimer = 0.055;
+      spinFlash();
+      this.lights.flash(muzzle, 0xffb45a, 26, 12);
     }
     if (end) {
       const pos = this.tracerLine.geometry.attributes.position as THREE.BufferAttribute;
@@ -3211,6 +3249,8 @@ export class CerrosGameEngine {
       slot.maxLife = slot.life;
       slot.scale = 0.65 + Math.random() * 0.75;
       slot.color.setHex(colorHex);
+      // Chispas y fuego brillan; polvo y sangre no.
+      if (colorHex >> 16 === 0xff) slot.color.multiplyScalar(3);
       this.particleMesh.setColorAt(at, slot.color);
     }
     if (this.particleMesh.instanceColor) this.particleMesh.instanceColor.needsUpdate = true;
@@ -3505,7 +3545,7 @@ export class CerrosGameEngine {
     for (const m of this.merged) m.view(this.camera.position);
     this.lights.update(this.px, this.py + 1, this.pz, dt);
     this.reflect();
-    this.renderer.render(this.scene, this.camera);
+    this.present();
 
     this.hudTimer += dt;
     if (this.hudTimer >= 0.1) {
@@ -3550,6 +3590,7 @@ export class CerrosGameEngine {
 
     this.animateGate(dt);
     this.refuge?.update(this.simTime);
+    this.bonfires?.update(this.simTime);
 
     // Flicker tunnel emergency lights
     for (let i = 0; i < this.world.tunnelLights.length; i++) {
@@ -3602,7 +3643,7 @@ export class CerrosGameEngine {
     this.sky.uniforms.uTime.value = this.simTime;
     this.sky.uniforms.uNight.value = effectiveNight;
     this.sky.uniforms.uFlash.value = this.lightningFlash;
-    this.world.lampGlow.set(effectiveNight);
+    this.world.lampGlow.set(effectiveNight, this.simTime);
     if (this.city) this.city.wind.value = this.simTime * (1 + this.rainIntensity);
     this.splashes.points.visible = this.rainIntensity > 0.08 && !this.inTunnel && !this.underRoof();
     this.splashes.uniforms.uTime.value = this.simTime;
@@ -3622,6 +3663,19 @@ export class CerrosGameEngine {
     this.rimLight.intensity = THREE.MathUtils.lerp(0.55, 0.28, effectiveNight);
 
     this.ground.update(this.simTime, this.rainIntensity, _colSkyTmp);
+    this.night = effectiveNight;
+    const warm = tod.phase === 'atardecer' || tod.phase === 'anochecer' ? _sunDusk : _sunDawn;
+    this.sunLight.color.copy(warm).lerp(_sunNight, effectiveNight);
+
+    const wind = 0.6 + this.rainIntensity;
+    const tall = this.renderer.domElement.height / 2;
+    animateFlames(this.simTime, tall, wind);
+    this.drift.points.visible = !this.inTunnel && !this.underRoof();
+    this.drift.uniforms.uTime.value = this.simTime;
+    this.drift.uniforms.uWind.value = 0.7;
+    this.drift.uniforms.uTall.value = tall;
+    this.drift.uniforms.uCenter.value.copy(this.camera.position).setY(this.floorY);
+    this.drift.uniforms.uSky.value.copy(_colSkyTmp).addScalar(0.05);
 
     // Tactical flashlight following player shoulder & camera aim
     const fActive = this.flashlightOn && this.screen === 'playing';
@@ -3634,10 +3688,10 @@ export class CerrosGameEngine {
       const aim = this.getAimDir();
       _axisZ.set(aim.x, aim.y, aim.z);
       this.flashlightTarget.position.copy(this.flashlight.position).addScaledVector(_axisZ, 16);
-      this.flashlight.intensity = 12 + effectiveNight * 40;
+      this.flashlight.intensity = 14 + effectiveNight * 95;
       this.flashlightCone.position.copy(this.flashlight.position).addScaledVector(_axisZ, 5.2);
       this.flashlightCone.quaternion.setFromUnitVectors(_UP, _axisZ.negate());
-      (this.flashlightCone.material as THREE.MeshBasicMaterial).opacity = 0.025 + effectiveNight * 0.055;
+      (this.flashlightCone.material as THREE.ShaderMaterial).uniforms.uPower.value = 0.06 + effectiveNight * 0.2;
     }
 
     // Rain falling animation (hidden inside dark tunnel!)
@@ -4275,6 +4329,7 @@ export class CerrosGameEngine {
         const dmg = this.unlockedSkills.includes('eng_shelter') ? 32 : 24;
         this.damageEnemy(nearest, dmg, false, false, `Mateo ${dmg}`);
         this.allyRig.muzzleFlash.visible = true;
+        spinFlash();
         this.allyMuzzleTimer = 0.08;
         gameAudio.gunshot('pistol');
         const pos = this.tracerLine.geometry.attributes.position as THREE.BufferAttribute;
@@ -4599,12 +4654,19 @@ export class CerrosGameEngine {
         if (p.kind === 'molotov') {
           gameAudio.molotovBreak();
           this.spawnBurst(p.x, gy + 0.4, p.z, 0xff8a2b, 22, 5.2);
+          this.lights.flash({ x: p.x, y: gy + 1.4, z: p.z }, 0xff8a2b, 70, 18);
           const fMesh = new THREE.Mesh(
             new THREE.CircleGeometry(3.4, 20),
             new THREE.MeshBasicMaterial({ color: 0xff6e1f, transparent: true, opacity: 0.48, depthWrite: false })
           );
           fMesh.rotation.x = -Math.PI / 2;
           fMesh.position.set(p.x, gy + 0.06, p.z);
+          const blaze = buildPlume(2.7, 1.5, 70, 14);
+          blaze.rotation.x = Math.PI / 2;
+          const light = new THREE.PointLight(0xff7a2a, 34, 16, 1.5);
+          light.position.z = 1.2;
+          fMesh.add(blaze, light);
+          this.lights.add(fMesh);
           this.scene.add(fMesh);
           this.fireZones.push({ x: p.x, z: p.z, radius: 3.4, life: 6.5, mesh: fMesh });
           this.alertByNoise(p.x, p.z, 18);
@@ -4677,6 +4739,7 @@ export class CerrosGameEngine {
       }
       if (f.life <= 0) {
         this.scene.remove(f.mesh);
+        f.mesh.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
         this.fireZones.splice(i, 1);
       }
     }
@@ -5307,6 +5370,8 @@ export class CerrosGameEngine {
     this.traffic?.dispose();
     this.unsettle();
     this.refuge?.dispose();
+    this.bonfires?.dispose();
+    this.finish.dispose();
     this.ground.dispose();
     this.city?.dispose();
     this.world.dispose();

@@ -100,20 +100,26 @@ export function buildLampGlow(bulbs: Array<[number, number, number]>) {
   const pool = new THREE.MeshBasicMaterial(look);
   const plane = new THREE.PlaneGeometry(9, 9).rotateX(-Math.PI / 2);
   const group = new THREE.Group();
+  const lights: THREE.PointLight[] = [];
   for (const [x, y, z] of bulbs) {
     const h = new THREE.Sprite(halo);
     h.position.set(x, y - 0.08, z);
     h.scale.setScalar(2.6);
     const p = new THREE.Mesh(plane, pool);
     p.position.set(x, y - 5.85, z);
-    group.add(h, p);
+    const l = new THREE.PointLight(0xffa65c, 0, 19, 1.35);
+    l.position.set(x, y - 0.25, z);
+    lights.push(l);
+    group.add(h, p, l);
   }
   return {
     group,
     /** 0 de día, 1 de noche. */
-    set(night: number) {
-      halo.opacity = 0.12 + night * 0.75;
-      pool.opacity = night * 0.42;
+    set(night: number, time: number) {
+      // Uno de cada cuatro faroles está fallando.
+      lights.forEach((l, i) => { l.intensity = night < 0.08 ? 0 : night * 46 * (i % 4 === 2 && Math.sin(time * 31 + i) * Math.sin(time * 2.3) > 0.55 ? 0.15 : 1); });
+      halo.opacity = 0.1 + night * 0.3;
+      pool.opacity = night * 0.16;
       pool.visible = night > 0.05;
     },
     dispose() {
