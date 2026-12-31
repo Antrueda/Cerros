@@ -1,12 +1,16 @@
 import React from 'react';
 import type { HudSnapshot } from '../game/types';
+import type { QualityChoice } from '../game/quality';
 import { FullscreenButton } from './FullscreenButton';
+
+const QUALITY_LABELS: Record<QualityChoice, string> = { auto: 'Automática', baja: 'Baja', media: 'Media', alta: 'Alta' };
 
 interface StatusModalProps {
   hud: HudSnapshot;
   mode: 'paused' | 'gameover';
   onResume: () => void;
   onSensitivityChange: (value: number) => void;
+  onQualityChange: (value: QualityChoice) => void;
   onRestart: () => void;
   onOpenCreator: () => void;
   onTitle: () => void;
@@ -17,6 +21,7 @@ export const StatusModal: React.FC<StatusModalProps> = ({
   mode,
   onResume,
   onSensitivityChange,
+  onQualityChange,
   onRestart,
   onOpenCreator,
   onTitle,
@@ -70,6 +75,28 @@ export const StatusModal: React.FC<StatusModalProps> = ({
             />
             <span className="font-mono-num w-7 text-right">{hud.mouseSensitivity.toFixed(1)}</span>
           </label>
+        )}
+
+        {mode === 'paused' && (
+          <div className="mt-4 flex items-center gap-3 text-xs text-[#c2bbb0]" role="group" aria-label="Calidad de imagen">
+            <span>Imagen</span>
+            <div className="flex-1 grid grid-cols-4 gap-1">
+              {(Object.keys(QUALITY_LABELS) as QualityChoice[]).map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  aria-pressed={hud.qualityChoice === q}
+                  onClick={() => onQualityChange(q)}
+                  className={`py-1.5 rounded text-[11px] cursor-pointer ${hud.qualityChoice === q ? 'bg-[#d99f38] text-[#141512] font-semibold' : 'bg-[#232622] hover:bg-[#31352f] text-[#ece5d5]'}`}
+                >
+                  {QUALITY_LABELS[q]}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {mode === 'paused' && hud.qualityChoice === 'auto' && (
+          <p className="mt-1.5 text-[11px] text-[#a8a193]">El juego usa ahora calidad {QUALITY_LABELS[hud.quality].toLowerCase()}, según la fluidez de tu equipo.</p>
         )}
 
         <div className="mt-6 flex flex-col gap-2">

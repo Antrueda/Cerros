@@ -273,6 +273,9 @@ export interface HudSnapshot {
   aimBlocked: boolean;
   needsMouseLock: boolean;
   mouseSensitivity: number;
+  /** Nivel de imagen en uso y el que se eligió. */
+  quality: import('./quality').QualityLevel;
+  qualityChoice: import('./quality').QualityChoice;
   onZipline: boolean;
   inFloodedPark: boolean;
   foundNotes: string[];

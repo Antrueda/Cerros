@@ -334,27 +334,43 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.045,.006,.005), gore*.85);`);
 }
 
 /** Tela sin texturas: la trama y la mugre salen de la posición en reposo, así no hay costuras. */
-export function fabricMaterial(color: string, kind: Garment['kind'], bloody = false): THREE.MeshStandardMaterial {
-  const f = FABRIC[kind];
-  const mat = new THREE.MeshStandardMaterial({ color, roughness: f.rough, side: THREE.DoubleSide });
+export function fabricMaterial(bloody = false): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide });
   mat.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vRest;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;');
+      .replace('#include <common>', '#include <common>\nattribute vec4 aFabric;\nvarying vec3 vRest;\nvarying vec4 vFabric;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;\nvFabric = aFabric;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
 varying vec3 vRest;
+varying vec4 vFabric;
 ${NOISE}`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vFabric.z;')
       .replace('#include <color_fragment>', `#include <color_fragment>
-float weave = sin((vRest.x+vRest.z)*${f.scale.toFixed(1)}+vRest.y*${(f.scale * 0.6).toFixed(1)})*sin((vRest.y-vRest.z)*${f.scale.toFixed(1)});
-weave *= 1. - smoothstep(.2, .9, fwidth(vRest.y)*${f.scale.toFixed(1)});
+float weave = sin((vRest.x+vRest.z)*vFabric.x+vRest.y*vFabric.x*.6)*sin((vRest.y-vRest.z)*vFabric.x);
+weave *= 1. - smoothstep(.2, .9, fwidth(vRest.y)*vFabric.x);
 float wear = n3(vRest*9.)*.6 + n3(vRest*31.)*.4;
-diffuseColor.rgb *= 1. + weave*${f.grain.toFixed(2)} + (wear-.5)*.42;
+diffuseColor.rgb *= 1. + weave*vFabric.y + (wear-.5)*.42;
 float mud = smoothstep(.5,.0,vRest.y)*n3(vRest*22.);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.075,.055,.036), clamp(mud*.75 + smoothstep(.7,.95,wear)*.25,0.,.7));
-${kind === 'cuero' ? 'diffuseColor.rgb = mix(vec3(.018), diffuseColor.rgb, smoothstep(.006,.022,vRest.y));' : ''}
+diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.018), diffuseColor.rgb, smoothstep(.006,.022,vRest.y)), vFabric.w);
 ${bloody ? BLOOD : ''}`);
   };
-  mat.customProgramCacheKey = () => `tela-${kind}-${bloody}`;
+  mat.customProgramCacheKey = () => `tela-${bloody}`;
   return mat;
+}
+
+/** Une todas las prendas en una malla: color y tela van en cada vértice. */
+export function sewOutfit(parts: { geometry: THREE.BufferGeometry; color: string; kind: Garment['kind'] }[]): THREE.BufferGeometry {
+  for (const { geometry, color, kind } of parts) {
+    const f = FABRIC[kind];
+    const c = new THREE.Color(color);
+    const n = geometry.attributes.position.count;
+    const each = (v: number[]) => new THREE.Float32BufferAttribute(Array.from({ length: n * v.length }, (_, i) => v[i % v.length]), v.length);
+    geometry.setAttribute('color', each([c.r, c.g, c.b]));
+    geometry.setAttribute('aFabric', each([f.scale, f.grain, f.rough, kind === 'cuero' ? 1 : 0]));
+  }
+  const one = mergeGeometries(parts.map((p) => p.geometry))!;
+  for (const p of parts) p.geometry.dispose();
+  return one;
 }

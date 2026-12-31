@@ -91,6 +91,8 @@ const INITIAL_HUD: HudSnapshot = {
   aimBlocked: false,
   needsMouseLock: false,
   mouseSensitivity: 1,
+  quality: 'alta',
+  qualityChoice: 'auto',
   onZipline: false,
   inFloodedPark: false,
   foundNotes: [],
@@ -286,6 +288,7 @@ export default function App() {
           mode={hud.screen}
           onResume={() => engineRef.current?.setScreen('playing')}
           onSensitivityChange={(v) => engineRef.current?.setMouseSensitivity(v)}
+          onQualityChange={(v) => engineRef.current?.setQuality(v)}
           onRestart={() => engineRef.current?.startGame()}
           onOpenCreator={() => engineRef.current?.setScreen('creator')}
           onTitle={() => engineRef.current?.setScreen('title')}

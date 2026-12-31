@@ -13,6 +13,8 @@ export interface CityVisual {
   asphalt: THREE.MeshStandardMaterial;
   /** Manchas y raspones para la pintura de buses y taxis. */
   grime: THREE.Texture;
+  /** Parte del pasto que se dibuja, de 0 a 1. */
+  setGrass(share: number): void;
   dispose(): void;
 }
 
@@ -22,7 +24,7 @@ class Batch {
   constructor(private pieces: Pieces, private stones: Map<string, THREE.MeshStandardMaterial>) {}
 
   private slot(mat: THREE.MeshStandardMaterial, m: THREE.Matrix4) {
-    const key = `${mat.name}_${Math.round(m.elements[12] / 32)}_${Math.round(m.elements[14] / 32)}`;
+    const key = `${mat.name}_${Math.round(m.elements[12] / 40)}_${Math.round(m.elements[14] / 40)}`;
     let p = this.parts.get(key);
     if (!p) this.parts.set(key, (p = { mat, pos: [], nor: [], uv: [], col: [], idx: [] }));
     return p;
@@ -90,7 +92,7 @@ class Batch {
       geo.setAttribute('normal', new THREE.Float32BufferAttribute(p.nor, 3));
       geo.setAttribute('uv', new THREE.Float32BufferAttribute(p.uv, 2));
       geo.setAttribute('color', new THREE.Float32BufferAttribute(p.col, 3));
-      geo.setIndex(p.idx);
+      geo.setIndex(p.mat.name === 'pasto' ? scatter(p.idx, this.pieces.get('Grass_Common_Tall')![0].geometry.index!.count) : p.idx);
       p.mat.vertexColors = true;
       const mesh = new THREE.Mesh(geo, p.mat);
       mesh.name = `ciudad_${p.mat.name}`;
@@ -99,6 +101,13 @@ class Batch {
       group.add(mesh);
     }
   }
+}
+
+/** Desordena las matas, para que dibujar solo una parte ralee parejo en vez de pelar una cuadra. */
+function scatter(idx: number[], size: number): number[] {
+  const rnd = seeded(7);
+  const order = Array.from({ length: idx.length / size }, (_, i) => ({ i, k: rnd() })).sort((a, b) => a.k - b.k);
+  return order.flatMap(({ i }) => idx.slice(i * size, (i + 1) * size));
 }
 
 const EARTH = new THREE.Color(0.5, 0.4, 0.3);
@@ -484,6 +493,10 @@ export async function loadCity(district: District, maxAnisotropy: number): Promi
     wind,
     asphalt: b.material('asfalto'),
     grime: b.material('concreto').map!,
+    setGrass(share) {
+      const size = pieces.get('Grass_Common_Tall')![0].geometry.index!.count;
+      for (const m of group.children as THREE.Mesh[]) if (m.name === 'ciudad_pasto') m.geometry.setDrawRange(0, Math.round((m.geometry.index!.count / size) * share) * size);
+    },
     dispose() {
       group.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
       for (const list of pieces.values()) for (const m of list) m.geometry.dispose();

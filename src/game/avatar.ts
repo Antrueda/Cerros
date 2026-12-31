@@ -4,7 +4,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { buildHair, buildOffset, clip, METRICS, shapeFace, shapeFigure, toGeometry, weld, type BodyMetrics } from './bodyGeometry';
 import { buildFungus, buildMask, type NpcLook } from './npc';
-import { addGrime, buildHat, buildOutfit, buildPack, buildQuiver, fabricMaterial, hatLine } from './wardrobe';
+import { distant } from './distant';
+import { addGrime, buildHat, buildOutfit, buildPack, buildQuiver, fabricMaterial, hatLine, sewOutfit } from './wardrobe';
 import { GRAB, MANTLE, type ParkourMove } from './parkour';
 import type { CharacterProfile, WeaponId } from './types';
 
@@ -367,7 +368,9 @@ function dress(
   };
 
   const garments = buildOutfit(soup, m, profile.outfit, names);
-  for (const g of garments) addSkinned(g.geometry, fabricMaterial(g.color, g.kind, infected));
+  const clothes: Parameters<typeof sewOutfit>[0] = [...garments];
+  if (look?.mask) clothes.push({ geometry: buildMask(soup, m), color: look.mask, kind: 'tela' });
+  addSkinned(sewOutfit(clothes), fabricMaterial(infected));
 
   const hidden = soup.pos.map((p) => garments.some((g) => g.covers(p) > 0.018));
   const hasHat = profile.outfit.hat !== 'ninguno';
@@ -376,7 +379,6 @@ function dress(
   // Las trenzas cuelgan libres: no siguen la forma del mentón.
   if (profile.hairStyle !== 'trenzas_afro') moveFace(hairGeo, m, profile.faceShape);
   addSkinned(hairGeo, new THREE.MeshStandardMaterial({ color: profile.hairColor, roughness: /rapado|rizado/.test(profile.hairStyle) ? 0.95 : 0.7, side: THREE.DoubleSide }));
-  if (look?.mask) addSkinned(buildMask(soup, m), fabricMaterial(look.mask, 'tela'));
   if (look?.fungus) {
     const glow = look.fungus === 'jefe';
     addSkinned(
@@ -493,9 +495,12 @@ const npcs = new Map<string, Promise<() => PlayerAvatar>>();
 export function loadNpc(look: NpcLook): Promise<() => PlayerAvatar> {
   let p = npcs.get(look.id);
   if (!p) {
-    p = loadParts(look.profile).then(({ model, clips, hair }) => {
+    p = loadParts(look.profile).then(async ({ model, clips, hair }) => {
       const rig = rigFor(look.profile.body, model, clips);
       dress(model, look.profile, hair, look);
+      const heavy: THREE.Mesh[] = [];
+      model.traverse((o) => { const g = (o as THREE.Mesh).geometry; if (g && (g.index?.count ?? g.attributes.position.count) > 2400) heavy.push(o as THREE.Mesh); });
+      for (const m of heavy) m.geometry.userData.far = await distant(m.geometry, 0.2, 0.035);
       return () => {
         const copy = cloneSkinned(model);
         let skeleton: THREE.Skeleton | null = null;
@@ -545,6 +550,8 @@ export class PlayerAvatar {
   /** Altura en el mundo del escalón de cada pie. */
   private footY = { l: 0, r: 0 };
   private stride = 1;
+  private isFar = false;
+  private faceBits: THREE.Object3D[] = [];
   /** La izquierda suelta la pistola al moverse, y cualquier arma al cambiarla. */
   private leftHold = 1;
   private gunDir = new THREE.Vector3(0, 0, 1);
@@ -563,7 +570,7 @@ export class PlayerAvatar {
     // Alto de la suela.
     model.position.y = 0.018;
     this.height = profile.heightCm / 100 / METRICS[profile.body].height;
-    model.traverse((o) => { this.bones[o.name] ??= o; });
+    model.traverse((o) => { this.bones[o.name] ??= o; if (/_Eye(s|lashes|brows)$/.test(o.name)) this.faceBits.push(o); });
     if (infected) for (const [n, q] of rig.claw) this.bones[n].quaternion.copy(q);
     this.mixer = new THREE.AnimationMixer(model);
     for (const n of ['pelvis', 'spine_01', 'spine_02', 'spine_03', 'Head', ...['upperarm', 'lowerarm', 'hand', 'thigh', 'calf', 'foot'].flatMap((b) => [`${b}_l`, `${b}_r`])]) {
@@ -579,6 +586,18 @@ export class PlayerAvatar {
   /** Donde va colgada un arma que no está en la mano. */
   holster(slot: 'golpe' | 'corta' | 'larga' | 'arco'): THREE.Object3D | undefined {
     return this.root.getObjectByName(`funda_${slot}`);
+  }
+
+  /** De lejos no se distinguen ojos, cejas ni pestañas. */
+  setFar(far: boolean) {
+    if (far === this.isFar) return;
+    this.isFar = far;
+    for (const m of this.faceBits) m.visible = !far;
+    this.root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.geometry?.userData.far) { m.userData.near = m.geometry; m.geometry = m.geometry.userData.far; }
+      else if (!far && m.userData.near) m.geometry = m.userData.near;
+    });
   }
 
   /** Mallas que destellan al recibir un golpe. */

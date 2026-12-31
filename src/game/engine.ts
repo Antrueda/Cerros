@@ -115,6 +115,9 @@ import { ENEMY_SPAWN_POINTS, SHELTER_GATE, WARDROBE_POS, WORKBENCH_POS } from '.
 import { DISTRICTS, type District, type Passage } from './districts';
 import { buildSky, buildSplashes } from './sky';
 import { loadCity, type CityVisual } from './city';
+import { mergeStatic, Repeats, type MergedWorld } from './merge';
+import { LightPool } from './lights';
+import { AutoQuality, JUDGE_EVERY, QUALITY, QUALITY_LEVELS, type QualityChoice, type QualityLevel } from './quality';
 import { BUS } from './traffic';
 import { loadVehicles, type VehicleVisual } from './vehicles';
 import { buildBogotaWorld, CABLE_SIDE, type BuiltWorld } from './worldBuilder';
@@ -123,6 +126,7 @@ const STORAGE_BEST_KEY = 'cerros_ceniza_best_v1';
 const STORAGE_SKILLS_KEY = 'cerros_ceniza_skills_v1';
 const STORAGE_SAVE_KEY = 'cerros_ceniza_save_v1';
 const STORAGE_SENS_KEY = 'cerros_ceniza_sens_v1';
+const STORAGE_QUALITY_KEY = 'cerros_ceniza_quality_v1';
 const DEFAULT_PITCH = 0.08;
 const BASE_FOV = 58;
 
@@ -320,6 +324,14 @@ export class CerrosGameEngine {
   private allyAvatar: PlayerAvatar | null = null;
   private allyTrack: Track = { x: 0, z: 0, vx: 0, vz: 0, slope: 0 };
   private isSoftwareGl: boolean;
+  private merged: MergedWorld[] = [];
+  private lights!: LightPool;
+  private repeats: { of: Repeats; animated: boolean }[] = [];
+  private qualityChoice: QualityChoice = 'auto';
+  // El celular empieza en Media y sube solo si le alcanza.
+  private autoQuality = new AutoQuality(window.matchMedia('(pointer: coarse)').matches ? 'media' : 'alta');
+  private frames = 0;
+  private framesTime = 0;
 
   // Dynamic lighting & atmosphere
   private sunLight: THREE.DirectionalLight;
@@ -573,6 +585,8 @@ export class CerrosGameEngine {
       if (typeof saved.bestWave === 'number') this.bestWave = saved.bestWave;
       const sens = Number(localStorage.getItem(STORAGE_SENS_KEY));
       if (sens >= 0.2 && sens <= 3) this.mouseSensitivity = sens;
+      const quality = localStorage.getItem(STORAGE_QUALITY_KEY) as QualityLevel;
+      if (QUALITY_LEVELS.includes(quality)) this.qualityChoice = quality;
       const saveRaw = localStorage.getItem(STORAGE_SAVE_KEY);
       if (saveRaw) {
         const parsed = JSON.parse(saveRaw) as Partial<SaveGameSnapshot>;
@@ -599,8 +613,6 @@ export class CerrosGameEngine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : // En el celular, tantos píxeles cuestan más de lo que se nota.
-      Math.min(window.devicePixelRatio, window.matchMedia('(pointer: coarse)').matches ? 1.4 : 2));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
@@ -611,6 +623,7 @@ export class CerrosGameEngine {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
+    this.lights = new LightPool(this.scene);
     this.scene.background = new THREE.Color('#5a5b54');
     this.scene.fog = new THREE.FogExp2('#636056', 0.0108);
 
@@ -634,7 +647,6 @@ export class CerrosGameEngine {
     this.scene.add(this.sunLight.target);
     if (!this.isSoftwareGl) {
       this.sunLight.castShadow = true;
-      this.sunLight.shadow.mapSize.set(1024, 1024);
       this.sunLight.shadow.camera.left = -42;
       this.sunLight.shadow.camera.right = 42;
       this.sunLight.shadow.camera.top = 42;
@@ -667,6 +679,7 @@ export class CerrosGameEngine {
     this.textures = createProceduralTextures(this.renderer.capabilities.getMaxAnisotropy());
     this.world = buildBogotaWorld(this.textures, this.district);
     this.scene.add(this.world.group, this.sky.mesh, this.splashes.points);
+    this.applyQuality();
     void this.dressDistrict();
     this.curtain = document.createElement('div');
     this.curtain.style.cssText =
@@ -825,7 +838,88 @@ export class CerrosGameEngine {
           m.needsUpdate = true;
         }
       })
-      .catch((err) => console.warn('No se pudo cargar la ciudad', err));
+      .catch((err) => console.warn('No se pudo cargar la ciudad', err))
+      .then(() => {
+        if (!this.disposed && world === this.world) this.settle();
+      });
+  }
+
+  /** El barrio ya está completo: lo que no se mueve se dibuja junto. */
+  private settle() {
+    const w = this.world;
+    const moving: THREE.Object3D[] = [
+      w.gateMesh, w.turretGroup, w.floodlightBeam, w.lampGlow.group,
+      ...w.sporeGroups, ...w.foliageSwayers, ...w.cabins, ...Object.values(w.trolleys), ...w.doorVisuals.map((d) => d.pivot),
+    ];
+    // El piso cambia de brillo con la lluvia.
+    w.group.traverse((o) => { if ((o as THREE.Mesh).material === w.groundMat) moving.push(o); });
+    this.unsettle();
+    // Lo que se mueve entero también se junta, cada cosa por su lado.
+    const rigid = [...w.gateLeaves, ...w.cabins, ...Object.values(w.trolleys), ...w.sporeGroups, ...w.doorVisuals.map((d) => d.pivot)];
+    const still = rigid.map((o) => mergeStatic(o, []));
+    const streets = mergeStatic(w.group, moving);
+    void streets.thin();
+    still.push(mergeStatic(w.gateMesh, w.gateLeaves), streets);
+    this.merged = still;
+    this.lights.collect();
+    this.applyQuality();
+  }
+
+  private unsettle() {
+    for (const m of this.merged) m.dispose();
+    this.merged = [];
+  }
+
+  /** Mochilas y grabadoras del barrio: se dibujan por tipo, no una por una. */
+  private gatherRepeats() {
+    for (const r of this.repeats) r.of.dispose();
+    const kinds = new Map<string, THREE.Object3D[]>();
+    for (const l of this.lootNodes) {
+      const key = `${!!l.rare}${!!l.garment}`;
+      kinds.set(key, [...(kinds.get(key) ?? []), l.mesh]);
+    }
+    this.repeats = [...kinds.values()].map((nodes) => ({ of: new Repeats(nodes), animated: false }));
+    if (this.noteMeshes.size) this.repeats.push({ of: new Repeats([...this.noteMeshes.values()]), animated: true });
+    for (const r of this.repeats) this.scene.add(r.of.group);
+  }
+
+  get quality(): QualityLevel {
+    return this.qualityChoice === 'auto' ? this.autoQuality.level : this.qualityChoice;
+  }
+
+  setQuality(choice: QualityChoice) {
+    this.qualityChoice = choice;
+    try { localStorage.setItem(STORAGE_QUALITY_KEY, choice); } catch { /* sin almacenamiento */ }
+    this.applyQuality();
+    this.emitHud();
+  }
+
+  private applyQuality() {
+    const q = QUALITY[this.quality];
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, q.pixels));
+    this.lights.resize(q.lights);
+    this.city?.setGrass(q.grass);
+    const { shadow } = this.sunLight;
+    this.sunLight.castShadow = !this.isSoftwareGl && q.shadow > 0;
+    if (q.shadow && shadow.mapSize.x !== q.shadow) {
+      shadow.mapSize.set(q.shadow, q.shadow);
+      shadow.map?.dispose();
+      shadow.map = null;
+    }
+  }
+
+  /** En automático, mide la fluidez mientras se juega y ajusta el nivel. */
+  private watchFrameRate(rawDt: number) {
+    // Una pausa larga es cambio de pestaña o carga, no lentitud.
+    if (this.isSoftwareGl || this.qualityChoice !== 'auto' || this.screen !== 'playing' || this.traveling || rawDt > 0.5) return;
+    this.frames++;
+    this.framesTime += rawDt;
+    if (this.framesTime < JUDGE_EVERY) return;
+    if (this.autoQuality.judge(this.frames / this.framesTime)) {
+      this.applyQuality();
+      this.framesTime = -1.5; // Al cambiar de nivel hay un tirón que no cuenta.
+    } else this.framesTime = 0;
+    this.frames = 0;
   }
 
   /** Cambia el mundo entero por el de otro barrio. Los personajes y lo que se lleva encima siguen igual. */
@@ -846,6 +940,7 @@ export class CerrosGameEngine {
     this.activeZipline = null;
     this.cabinUp = 1;
 
+    this.unsettle();
     this.city?.dispose();
     this.city = null;
     this.traffic?.dispose();
@@ -2207,6 +2302,7 @@ export class CerrosGameEngine {
       this.noteMeshes.set(note.id, ng);
     }
 
+    this.gatherRepeats();
     for (const [type, x, z] of this.district.residents) this.spawnEnemy(type, x, z, false);
   }
 
@@ -2237,6 +2333,7 @@ export class CerrosGameEngine {
       this.setAllyCallout(`¡Atención, ${this.activeBossName} en zona!`);
     }
     this.scene.add(rig.root);
+    this.lights.add(rig.root);
     const e: EnemyEntity = {
       id: this.nextEnemyId++,
       type,
@@ -3293,6 +3390,7 @@ export class CerrosGameEngine {
     const now = performance.now();
     const rawDt = (now - this.lastTime) / 1000;
     this.lastTime = now;
+    this.watchFrameRate(rawDt);
     const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
     this.simTime += dt;
 
@@ -3318,6 +3416,9 @@ export class CerrosGameEngine {
     }
 
     this.updateCamera(dt);
+    for (const r of this.repeats) r.of.update(r.animated);
+    for (const m of this.merged) m.view(this.camera.position);
+    this.lights.update(this.px, this.py + 1, this.pz, dt);
     this.renderer.render(this.scene, this.camera);
 
     this.hudTimer += dt;
@@ -4179,6 +4280,7 @@ export class CerrosGameEngine {
             : null;
     const chest = this.py + (this.isCrouching ? 0.7 : 1.25) - e.y - 1.4;
     const flat = Math.hypot(this.px - e.x, this.pz - e.z) || 1;
+    e.avatar.setFar(flat > 18);
     e.track.slope = flat < 25 ? this.climbing(e.track, e.y, dt) : 0;
     const raised = armed && (e.state === 'windup' || e.state === 'attack' || e.state === 'chase');
     e.avatar.update(dt, {
@@ -5043,6 +5145,8 @@ export class CerrosGameEngine {
       aimBlocked: Boolean(ranged && this.isAiming && this.traceShot(this.getAimDir(), WEAPON_META[ranged].range).blocked),
       needsMouseLock: this.screen === 'playing' && !this.mouseLocked && this.canLockMouse,
       mouseSensitivity: this.mouseSensitivity,
+      quality: this.quality,
+      qualityChoice: this.qualityChoice,
       onZipline: Boolean(this.activeZipline && !this.activeZipline.cabin),
       inFloodedPark:
         this.within(this.district.water),
@@ -5112,6 +5216,7 @@ export class CerrosGameEngine {
 
     this.playerRig.dispose();
     this.traffic?.dispose();
+    this.unsettle();
     this.city?.dispose();
     this.world.dispose();
     this.textures.dispose();
