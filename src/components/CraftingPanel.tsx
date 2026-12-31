@@ -1,0 +1,146 @@
+import React, { useState } from 'react';
+import { X } from 'lucide-react';
+import { canAffordRecipe, CRAFTING_RECIPES } from '../game/rules';
+import type { HudSnapshot, RecipeId, ResourceId } from '../game/types';
+
+interface CraftingPanelProps {
+  hud: HudSnapshot;
+  onCraft: (id: RecipeId) => string;
+  onClose: () => void;
+}
+
+const RESOURCE_LABELS: Record<ResourceId, string> = {
+  scrap: 'Chatarra',
+  wood: 'Madera',
+  cloth: 'Tela',
+  alcohol: 'Alcohol',
+  gunpowder: 'Pólvora',
+  herbs: 'Hierbas',
+};
+
+export const CraftingPanel: React.FC<CraftingPanelProps> = ({ hud, onCraft, onClose }) => {
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [tab, setTab] = useState<'all' | 'supervivencia' | 'armas' | 'accesorios' | 'refugio'>('all');
+
+  const filtered = tab === 'all' ? CRAFTING_RECIPES : CRAFTING_RECIPES.filter((r) => r.category === tab);
+
+  return (
+    <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-black/55">
+      <div className="w-full max-w-3xl max-h-[88vh] hud-panel-solid rounded-lg flex flex-col overflow-hidden">
+        <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between">
+          <div>
+            <h2 className="font-display text-3xl font-bold text-[#f2ece0]">
+              Banco de armas y defensas
+            </h2>
+            <p className="text-xs text-[#b8b1a2]">
+              Instala accesorios visibles, fabrica kits desplegables [B] o refuerza el refugio.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Cerrar mesa de trabajo"
+            className="h-9 w-9 rounded bg-[#232622] hover:bg-[#31352f] flex items-center justify-center text-[#e6dfd1] cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Resource inventory bar */}
+        <div className="px-6 py-3 bg-[#141614] border-b border-white/10 flex flex-wrap gap-x-5 gap-y-1.5 text-xs">
+          {(Object.keys(RESOURCE_LABELS) as ResourceId[]).map((rk) => (
+            <div key={rk} className="flex items-center gap-1.5">
+              <span className="text-[#a8a193]">{RESOURCE_LABELS[rk]}:</span>
+              <span className="font-mono-num font-bold text-[#f0c05e]">{hud.inventory[rk]}</span>
+            </div>
+          ))}
+        </div>
+
+        {/* Filter tabs */}
+        <div className="px-6 pt-3 flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              ['all', 'Todo'],
+              ['supervivencia', 'Supervivencia'],
+              ['armas', 'Munición y bombas'],
+              ['accesorios', 'Accesorios visibles'],
+              ['refugio', 'Construcción y refugio'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setTab(id)}
+              className={`px-3 py-1.5 rounded text-xs font-medium cursor-pointer whitespace-nowrap ${
+                tab === id ? 'bg-[#d99f38] text-[#141512]' : 'bg-[#202420] text-[#d6cfc0] hover:bg-[#2c312b]'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {feedback && (
+          <div className="mx-6 mt-3 px-3 py-1.5 rounded bg-[#2c3024] border border-[#d99f38]/40 text-xs text-[#f2e2b8]">
+            {feedback}
+          </div>
+        )}
+
+        {/* Recipe list */}
+        <div className="flex-1 overflow-y-auto px-6 py-4 grid sm:grid-cols-2 gap-3">
+          {filtered.map((recipe) => {
+            const affordable = canAffordRecipe(hud.inventory, recipe, hud.shelter);
+            const installed =
+              (recipe.id === 'turret_build' && hud.shelter.turretBuilt) ||
+              (recipe.id === 'mod_pistol_silencer' && hud.inventory.weaponMods.pistolSilencer) ||
+              (recipe.id === 'mod_pistol_laser' && hud.inventory.weaponMods.pistolLaser) ||
+              (recipe.id === 'mod_shotgun_choke' && hud.inventory.weaponMods.shotgunChoke) ||
+              (recipe.id === 'mod_bow_stabilizer' && hud.inventory.weaponMods.bowStabilizer);
+            const maxed =
+              (recipe.id === 'melee_upgrade' && hud.inventory.meleeLevel >= 4) ||
+              (recipe.id === 'floodlight_upgrade' && hud.shelter.floodlightLevel >= 3);
+            const costText = (Object.entries(recipe.cost) as Array<[ResourceId, number]>)
+              .map(([res, amt]) => `${amt} ${RESOURCE_LABELS[res]}`)
+              .join(' · ');
+
+            return (
+              <div
+                key={recipe.id}
+                className="p-3.5 rounded bg-[#181b18] border border-white/10 flex flex-col justify-between gap-2.5"
+              >
+                <div>
+                  <h3 className="text-sm font-semibold text-[#f2ece0]">{recipe.name}</h3>
+                  <p className="text-xs text-[#b8b1a2] mt-0.5">{recipe.description}</p>
+                  <p className="text-[11px] font-mono-num text-[#d9a645] mt-2">{costText}</p>
+                </div>
+                <button
+                  type="button"
+                  disabled={!affordable}
+                  onClick={() => setFeedback(onCraft(recipe.id))}
+                  className={`w-full py-2 rounded text-xs font-semibold transition-colors ${
+                    affordable
+                      ? 'bg-[#d99f38] hover:bg-[#eab34a] text-[#141512] cursor-pointer'
+                      : 'bg-[#262925] text-[#7c786e] cursor-not-allowed'
+                  }`}
+                >
+                  {installed ? 'Instalado' : maxed ? 'Nivel máximo' : affordable ? 'Fabricar / Instalar' : 'Faltan materiales'}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="px-6 py-3 border-t border-white/10 flex justify-between items-center text-xs text-[#b8b1a2]">
+          <span>Integridad del Refugio: {Math.round(hud.shelter.integrity)}/{hud.shelter.maxIntegrity} · Barricada Nv.{hud.shelter.barricadeLevel}</span>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-1.5 rounded bg-[#2a2e29] hover:bg-[#383d36] text-[#f0ede6] font-medium cursor-pointer"
+          >
+            Volver al juego [Tab]
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

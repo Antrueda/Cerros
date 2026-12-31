@@ -1,0 +1,261 @@
+import { useEffect, useRef, useState } from 'react';
+import { CharacterCreator } from './components/CharacterCreator';
+import { CraftingPanel } from './components/CraftingPanel';
+import { JournalModal } from './components/JournalModal';
+import { MobileTouchControls } from './components/MobileTouchControls';
+import { PlayingHud } from './components/PlayingHud';
+import { SkillsRadioModal } from './components/SkillsRadioModal';
+import { StatusModal } from './components/StatusModal';
+import { TitleScreen } from './components/TitleScreen';
+import { CerrosGameEngine } from './game/engine';
+import {
+  createInitialInventory,
+  createInitialShelter,
+  createRadioMission,
+  DEFAULT_CHARACTER,
+} from './game/rules';
+import type { CharacterProfile, HudSnapshot } from './game/types';
+
+const STORAGE_CHAR_KEY = 'cerros_ceniza_character_v1';
+
+function loadSavedCharacter(): CharacterProfile {
+  try {
+    const raw = localStorage.getItem(STORAGE_CHAR_KEY);
+    if (!raw) return { ...DEFAULT_CHARACTER };
+    const parsed = JSON.parse(raw);
+    return { ...DEFAULT_CHARACTER, ...parsed };
+  } catch {
+    return { ...DEFAULT_CHARACTER };
+  }
+}
+
+const INITIAL_HUD: HudSnapshot = {
+  screen: 'title',
+  hp: 100,
+  maxHp: 100,
+  hpGhost: 100,
+  stamina: 100,
+  maxStamina: 100,
+  posture: 100,
+  maxPosture: 100,
+  isGuarding: false,
+  isCrouching: false,
+  isSliding: false,
+  inCover: false,
+  listenMode: false,
+  flashlightOn: true,
+  isExecuting: false,
+  buildMode: false,
+  buildPiece: 'barricade',
+  buildValid: false,
+  inTunnel: false,
+  inElectricHazard: false,
+  onMonserrate: false,
+  parkourAction: 'none',
+  stealthLevel: 0,
+  isAiming: false,
+  isSprinting: false,
+  isVaulting: false,
+  inToxicZone: false,
+  inSmokeCloud: false,
+  rainIntensity: 0.18,
+  lightningFlash: 0,
+  timeOfDayLabel: 'Atardecer ceniza',
+  timeOfDayPhase: 'atardecer',
+  weapon: 'machete',
+  meleeComboStep: 0,
+  meleeLevel: 1,
+  activeMeleeDurability: 100,
+  parryActive: false,
+  skillPoints: 1,
+  unlockedSkills: [],
+  radioMission: createRadioMission(0),
+  radioMissionsDone: 0,
+  ally: {
+    name: 'Mateo',
+    hp: 100,
+    maxHp: 100,
+    mode: 'follow',
+    callout: null,
+  },
+  bossBar: null,
+  difficulty: 'superviviente',
+  hasSavedGame: false,
+  bleeding: 0,
+  grabState: null,
+  isReloading: false,
+  onZipline: false,
+  inFloodedPark: false,
+  foundNotes: [],
+  dynamicEvent: null,
+  inventory: createInitialInventory(),
+  shelter: createInitialShelter(),
+  wave: 1,
+  maxWaves: 5,
+  phase: 'explore',
+  phaseTimer: 32,
+  enemiesRemaining: 0,
+  kills: 0,
+  score: 0,
+  bestScore: 0,
+  bestWave: 1,
+  victory: false,
+  zoneName: 'El Refugio · La Loma',
+  contextPrompt: null,
+  statusBanner: null,
+  damageFlash: 0,
+  hitMarker: 0,
+  hitMarkerCrit: false,
+  playerX: 0,
+  playerZ: 16.6,
+  playerYaw: Math.PI,
+  enemiesMinimap: [],
+  lootMinimap: [],
+  floatingCallouts: [],
+  enemyBars: [],
+  muted: false,
+  cameraHint: 'Exploración',
+};
+
+export default function App() {
+  const mountRef = useRef<HTMLDivElement>(null);
+  const engineRef = useRef<CerrosGameEngine | null>(null);
+  const [profile, setProfile] = useState<CharacterProfile>(loadSavedCharacter);
+  const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
+  const [showTouchControls, setShowTouchControls] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 900;
+  });
+
+  useEffect(() => {
+    const el = mountRef.current;
+    if (!el) return;
+    const params = new URLSearchParams(window.location.search);
+    const autostart = params.get('autostart') === '1';
+
+    const engine = new CerrosGameEngine(el, loadSavedCharacter(), setHud, autostart);
+    engineRef.current = engine;
+    return () => {
+      engine.dispose();
+      engineRef.current = null;
+    };
+  }, []);
+
+  const handleProfileChange = (next: CharacterProfile) => {
+    setProfile(next);
+    try {
+      localStorage.setItem(STORAGE_CHAR_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+    engineRef.current?.updateCharacterProfile(next);
+  };
+
+  return (
+    <main className="relative w-full h-full overflow-hidden bg-[#111312]">
+      {/* Isolated WebGL canvas mount — React HUD overlays sit as siblings */}
+      <div ref={mountRef} className="fixed inset-0 w-full h-full" />
+
+      {hud.screen === 'title' && (
+        <TitleScreen
+          onStart={() => engineRef.current?.startGame()}
+          onContinue={() => engineRef.current?.continueSavedGame()}
+          onOpenCreator={() => engineRef.current?.setScreen('creator')}
+          hasSavedGame={hud.hasSavedGame}
+          difficulty={hud.difficulty}
+          onSelectDifficulty={(d) => engineRef.current?.setDifficulty(d)}
+          bestScore={hud.bestScore}
+          bestWave={hud.bestWave}
+          muted={hud.muted}
+          onToggleMute={() => engineRef.current?.toggleMute()}
+        />
+      )}
+
+      {hud.screen === 'creator' && (
+        <CharacterCreator
+          profile={profile}
+          onChange={handleProfileChange}
+          onConfirm={() => engineRef.current?.startGame()}
+          onBack={() => engineRef.current?.setScreen('title')}
+        />
+      )}
+
+      {(hud.screen === 'playing' ||
+        hud.screen === 'crafting' ||
+        hud.screen === 'skills' ||
+        hud.screen === 'journal' ||
+        hud.screen === 'paused') && (
+        <PlayingHud
+          hud={hud}
+          onSelectWeapon={(w) => engineRef.current?.selectWeapon(w)}
+          onOpenCrafting={() => engineRef.current?.setScreen('crafting')}
+          onOpenSkills={() => engineRef.current?.setScreen('skills')}
+          onOpenJournal={() => engineRef.current?.setScreen('journal')}
+          onPause={() => engineRef.current?.setScreen('paused')}
+          onToggleMute={() => engineRef.current?.toggleMute()}
+          onUseBandage={() => engineRef.current?.useBandage()}
+          onTriggerHorde={() => engineRef.current?.triggerHordeWave()}
+          onToggleFlashlight={() => engineRef.current?.toggleFlashlight()}
+          onToggleListen={() => engineRef.current?.toggleListenMode()}
+          onCycleTime={() => engineRef.current?.cycleTimeOfDay()}
+          onToggleBuild={() => engineRef.current?.toggleBuildMode()}
+          onSelectBuildPiece={(p) => engineRef.current?.selectBuildPiece(p)}
+          onConfirmBuild={() => engineRef.current?.confirmBuildPlacement()}
+          onToggleAlly={() => engineRef.current?.toggleAllyMode()}
+          onRepairMelee={() => engineRef.current?.repairActiveMelee()}
+          onThrowBottle={() => engineRef.current?.triggerMobileAction('bottle')}
+          onThrowSmoke={() => engineRef.current?.triggerMobileAction('smoke')}
+          onThrowSpore={() => engineRef.current?.throwSporeBomb()}
+          onStruggleGrab={() => engineRef.current?.struggleGrabEscape()}
+          touchEnabled={showTouchControls}
+          onToggleTouch={() => setShowTouchControls((prev) => !prev)}
+        />
+      )}
+
+      {hud.screen === 'playing' && showTouchControls && (
+        <MobileTouchControls
+          onMove={(x, y) => engineRef.current?.setVirtualMove(x, y)}
+          onLook={(dx, dy) => engineRef.current?.addVirtualLook(dx, dy)}
+          onAction={(action) => engineRef.current?.triggerMobileAction(action)}
+          bottles={hud.inventory.bottles}
+          smokeGrenades={hud.inventory.smokeGrenades}
+        />
+      )}
+
+      {hud.screen === 'crafting' && (
+        <CraftingPanel
+          hud={hud}
+          onCraft={(id) => engineRef.current?.craft(id) ?? ''}
+          onClose={() => engineRef.current?.setScreen('playing')}
+        />
+      )}
+
+      {hud.screen === 'skills' && (
+        <SkillsRadioModal
+          hud={hud}
+          onUnlockSkill={(id) => engineRef.current?.unlockSkill(id) ?? ''}
+          onToggleAlly={() => engineRef.current?.toggleAllyMode()}
+          onClose={() => engineRef.current?.setScreen('playing')}
+        />
+      )}
+
+      {hud.screen === 'journal' && (
+        <JournalModal
+          foundNotes={hud.foundNotes}
+          onClose={() => engineRef.current?.setScreen('playing')}
+        />
+      )}
+
+      {(hud.screen === 'paused' || hud.screen === 'gameover') && (
+        <StatusModal
+          hud={hud}
+          mode={hud.screen}
+          onResume={() => engineRef.current?.setScreen('playing')}
+          onRestart={() => engineRef.current?.startGame()}
+          onOpenCreator={() => engineRef.current?.setScreen('creator')}
+          onTitle={() => engineRef.current?.setScreen('title')}
+        />
+      )}
+    </main>
+  );
+}

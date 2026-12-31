@@ -1,0 +1,6 @@
+{
+  "name": "Cerros de Ceniza",
+  "description": "Juego de acción, sigilo, parkour y supervivencia en tercera persona ambientado en una Bogotá postapocalíptica.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
