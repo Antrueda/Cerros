@@ -3,7 +3,7 @@ import test from 'node:test';
 import { DISTRICTS, groundAt } from './districts';
 import { NavGrid } from './nav';
 import { STAIRS } from './stairs';
-import { floorUnder, resolveCircleAABB, ridePoint, zipBar, zipSpan } from './rules';
+import { floorUnder, resolveCircleAABB, ridePoint, roofObstacle, zipBar, zipSpan } from './rules';
 
 const all = Object.values(DISTRICTS);
 
@@ -32,7 +32,9 @@ for (const d of all) test(`todo lo que hay en ${d.name} se alcanza a pie desde l
   ];
   const bad: string[] = [];
   // A estos se llega trepando o por un puente, que el mapa de los enemigos no conoce; el banco es un mueble.
-  const climb = new Set(['ropa_gorra', 'ropa_chaleco', 'note_azoteas', ...(d.id === 'centro' ? ['banco'] : [])]);
+  const climb = new Set(['ropa_gorra', 'ropa_chaleco', 'note_azoteas', ...(d.id === 'centro' ? ['banco'] : []),
+    // Pisos altos: el mapa solo guarda el de abajo. Se prueban subiendo las escaleras, más adelante.
+    'gal_arriba', 'gal_arriba_2', 'apt_2', 'apt_3', 'apt_azotea', 'note_edificio', 'zip_edificio_parque sale']);
   for (const [name, x, z, y] of spots) {
     if (climb.has(name)) continue;
     if (field[NavGrid.cell(x, z)] >= 0x3fffffff) bad.push(`${name} no se alcanza`);
@@ -96,6 +98,35 @@ test('por la tabla se cruza el callejón de azotea en azotea', () => {
   }
 });
 
+test('se sube a cada piso alto con las colisiones del juego', () => {
+  const d = DISTRICTS.chapinero;
+  const obstacles = [...d.obstacles, ...d.interiors.flatMap((f) => roofObstacle(f) ?? [])];
+  const walk = (name: string, path: Array<[number, number]>, end: number) => {
+    let [x, z] = path[0];
+    let y = 0;
+    for (const [tx, tz] of path.slice(1)) {
+      for (let n = 0; Math.hypot(tx - x, tz - z) > 0.15; n++) {
+        assert.ok(n < 900, `${name}: atascado en ${x.toFixed(1)},${z.toFixed(1)} a ${y.toFixed(1)} m camino a ${tx},${tz}`);
+        const k = Math.min(1, 0.05 / Math.hypot(tx - x, tz - z));
+        const r = resolveCircleAABB(x + (tx - x) * k, z + (tz - z) * k, y, 0.45, obstacles);
+        x = r.x; z = r.z; y = r.floorY;
+      }
+    }
+    assert.ok(Math.abs(y - end) < 0.05, `${name}: terminó a ${y} m`);
+  };
+  const up: Array<[number, number]> = [[56, -15], [56, -19.4], [55, -19.4], [49.55, -19.3], [49.55, -26.4], [49.55, -32], [51.35, -32]];
+  const lobby: Array<[number, number]> = [...up.slice(0, 5), [49.55, -32.4], [53.6, -32.4], [54, -26]];
+  walk('nota del edificio', [...lobby, [55.4, -22]], 3.2);
+  walk('segundo piso', [...lobby, [60, -25], [61.8, -20.4]], 3.2);
+  walk('tercer piso', [...up, [51.35, -19.4], [54.8, -19.4], [55, -26], [58.4, -26], [61.6, -31.6]], 6.4);
+  const roof: Array<[number, number]> = [...up, [51.35, -19.4], [53.15, -19.3], [53.15, -26.4]];
+  walk('azotea', [...roof, [61.8, -29.4], [61.8, -32]], 9.6);
+  walk('cable', [...roof, [60, -19]], 9.6);
+  const gal: Array<[number, number]> = [[-44, 3], [-48.4, 3], [-48.4, -2.1], [-55.6, -2.1]];
+  walk('local de arriba', [...gal, [-55.6, -5], [-48.4, -5.4]], 3.2);
+  walk('por el puente', [...gal, [-56, 9.8], [-61.6, 11.6]], 3.2);
+});
+
 test('las escaleras tienen escalones de tamaño real', () => {
   for (const d of all) {
     const steps = d.obstacles.filter((o) => STAIRS.test(o.id));
@@ -103,7 +134,7 @@ test('las escaleras tienen escalones de tamaño real', () => {
     for (const s of steps) {
       const alongX = s.w < s.d;
       const run = Math.min(s.w, s.d);
-      const next = [-1, 1].map((k) => floorUnder(s.x + (alongX ? k * run : 0), s.z + (alongX ? 0 : k * run), 99, d.obstacles) - s.h).sort((a, b) => a - b);
+      const next = [-1, 1].map((k) => floorUnder(s.x + (alongX ? k * run : 0), s.z + (alongX ? 0 : k * run), s.h + 1, d.obstacles) - s.h).sort((a, b) => a - b);
       assert.ok(next[0] > -0.21 && next[1] > 0.1 && next[1] < 0.21, `${s.id}: ${next}`);
     }
   }

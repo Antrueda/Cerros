@@ -166,10 +166,15 @@ function bake(paint: Paint, relief: number): { map: THREE.CanvasTexture; normalM
 /** Apagados: el cielo de ceniza no deja nada tan claro como a pleno sol. */
 const TONE = { losa: '#b4afa4', laja: '#a9a498', muro: '#a8988a', espiga: '#b09a94', cal: '#d6d2c8', sillar: '#d6d0c4' };
 
+/** Pintar cada piedra es lo más lento de abrir un barrio: se hace una vez y sirve para todos los barrios. */
+const baked = new Map<StoneName, ReturnType<typeof bake>>();
+
 export function stoneMaterials(names: readonly Exclude<StoneName, 'liso'>[]): Map<string, THREE.MeshStandardMaterial> {
   const out = new Map<string, THREE.MeshStandardMaterial>([['liso', new THREE.MeshStandardMaterial({ name: 'liso', roughness: 0.72 })]]);
   for (const name of names) {
-    out.set(name, new THREE.MeshStandardMaterial({ name, roughness: 0.9, color: TONE[name], ...bake(PAINT[name], name === 'cal' ? 0.9 : 2.2) }));
+    let look = baked.get(name);
+    if (!look) baked.set(name, (look = bake(PAINT[name], name === 'cal' ? 0.9 : 2.2)));
+    out.set(name, new THREE.MeshStandardMaterial({ name, roughness: 0.9, color: TONE[name], ...look }));
   }
   return out;
 }

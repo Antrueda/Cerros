@@ -143,6 +143,8 @@ export function mergeStatic(root: THREE.Object3D, keep: Iterable<THREE.Object3D>
   }
   root.add(group);
   const blocks: { mesh: THREE.Mesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry; away: THREE.BufferGeometry }[] = [];
+  /** Lo de la calle que no pasa de un piso: de lejos ni se ve. */
+  const low = (group.children as THREE.Mesh[]).filter((m) => { m.geometry.computeBoundingBox(); return m.geometry.boundingBox!.max.y < 4.6 && m.geometry.index!.count < 9000; });
   let gone = false;
   const away: THREE.Object3D[] = [];
   return {
@@ -163,6 +165,7 @@ export function mergeStatic(root: THREE.Object3D, keep: Iterable<THREE.Object3D>
     },
     view(from) {
       away.length = 0;
+      for (const m of low) m.visible = m.geometry.boundingBox!.distanceToPoint(from) < AWAY;
       for (const b of blocks) {
         const gap = b.near.boundingBox!.distanceToPoint(from);
         if (gap > FAR) away.push(b.mesh);

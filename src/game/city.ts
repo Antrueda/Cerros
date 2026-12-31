@@ -263,7 +263,10 @@ function walls(b: Batch, ob: BoxObstacle) {
   }
   if (ob.id.startsWith('mon_baranda_')) return railing(b, ob);
   if (ob.id.startsWith('casa_')) {
-    return plaster(b, ob, [0, 1, 2, 3], true);
+    if (!ob.id.startsWith('casa_ladrillo')) return plaster(b, ob, [0, 1, 2, 3], true);
+    building(b, ob, 'colonial', [0, 1, 2, 3], -1, seeded(Math.round(ob.x * 13 + ob.z * 7)));
+    b.box('concreto', ob.x, ob.h - 0.06, ob.z, ob.w - 0.02, 0.12, ob.d - 0.02, ROOF, 3);
+    return;
   }
   if (/^bas_ca[pt]_/.test(ob.id) || ob.id === 'cap_friso') {
     b.box('sillar', ob.x, y + ob.h / 2, ob.z, ob.w, ob.h, ob.d, SAND, 4);
@@ -277,6 +280,25 @@ function walls(b: Batch, ob: BoxObstacle) {
     b.box('sillar', ob.x, y + 0.2, ob.z, 1, 0.4, 1, PALE, 4);
     b.shape(new THREE.CylinderGeometry(0.36, 0.44, ob.h - 0.8, 14), place(ob.x, y + ob.h / 2, ob.z, 0), PALE, 'sillar');
     b.box('sillar', ob.x, y + ob.h - 0.2, ob.z, 1.1, 0.4, 1.1, PALE, 4);
+    return;
+  }
+  if (ob.id.startsWith('apt_')) {
+    // Cara de afuera con ventanas; por dentro, pañete.
+    const face = EDGE[ob.id[4]];
+    if (face === undefined) return b.box('cal', ob.x, y + ob.h / 2, ob.z, ob.w, ob.h, ob.d, WHITE, 5);
+    const f = FACES[(face + 2) % 4];
+    const rnd = seeded(Math.round(ob.x * 17 + ob.z * 5));
+    b.box('cal', ob.x - f.nx * 0.17, y + ob.h / 2, ob.z - f.nz * 0.17, ob.w - Math.abs(f.nx) * 0.34, ob.h, ob.d - Math.abs(f.nz) * 0.34, WHITE, 5);
+    facade(b, ob, f, { style: 'colonial', tint: paint(ob.color), windows: true, door: false, rnd, lamps: rnd });
+    return;
+  }
+  if (ob.id.startsWith('piso_')) {
+    b.box('concreto', ob.x, y + ob.h / 2, ob.z, ob.w, ob.h, ob.d, new THREE.Color(0.75, 0.72, 0.66));
+    return;
+  }
+  if (ob.id.startsWith('clau_') && ob.kind === 'wall') {
+    b.box('cal', ob.x, y + ob.h / 2, ob.z, ob.w, ob.h, ob.d, WHITE, 6);
+    b.box('liso', ob.x, y + ob.h + 0.06, ob.z, ob.w + 0.24, 0.14, ob.d + 0.24, TILE);
     return;
   }
   if (ob.id.startsWith('tabla_')) return b.box('liso', ob.x, y + ob.h / 2, ob.z, ob.w, ob.h, ob.d, PLANK);
@@ -358,7 +380,7 @@ function plants(b: Batch, district: District, rnd: () => number) {
   else for (const [i, [x, z, s]] of district.look.trees.entries()) b.add(i % 2 ? 'CommonTree_3' : 'CommonTree_5', place(x, 0, z, rnd() * 6.28, s * 0.95, s * (i % 2 ? 0.8 : 1), s * 0.95), OLIVE, 'hojas');
   // La maleza crece donde nadie pisa: al pie de muros, barreras y edificios.
   for (const ob of district.obstacles) {
-    if ((ob.y ?? 0) > 0 || STAIRS.test(ob.id) || /bus|taxi|workbench|wardrobe/.test(ob.kind) || /^(farm_counter|tall_bench|tun_pil|lib_shelf|pas_|bas_|cap_|cat_|est_|mesa_gal|chi_|tea_)/.test(ob.id)) continue;
+    if ((ob.y ?? 0) > 0 || STAIRS.test(ob.id) || /bus|taxi|workbench|wardrobe/.test(ob.kind) || /^(farm_counter|tall_bench|tun_pil|lib_shelf|pas_|bas_|cap_|cat_|est_|mesa_gal|gal_|chi_|tea_|apt_|mueble_)/.test(ob.id)) continue;
     const per = 2 * (ob.w + ob.d);
     const count = Math.min(14, Math.round(per * 0.32));
     for (let i = 0; i < count; i++) {

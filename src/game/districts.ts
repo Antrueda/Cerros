@@ -12,6 +12,7 @@ import type {
   ToxicZone,
   ZiplineDef,
 } from './types';
+import { CHAPINERO_GROWN, CHAPINERO_INTERIORS, CHAPINERO_LOOT, CHAPINERO_RESIDENTS, chapineroGrownZone } from './chapineroGrande';
 import * as centro from './worldData';
 import { GROWN_DOORS, GROWN_FLARES, GROWN_INTERIORS, GROWN_LOOT, GROWN_OBSTACLES, GROWN_RESIDENTS, grownZone } from './centroGrande';
 
@@ -168,23 +169,20 @@ const CREMA = '#b89a6a';
 const PIEDRA = '#86725a';
 
 const CHAPINERO_OBSTACLES: BoxObstacle[] = [
-  // Manzanas que cierran el barrio; solo se ve la cara de adentro.
-  { id: 'lin_w1', x: -38, z: 27, w: 8, d: 14, h: 13, kind: 'building', color: '#8a4a36' },
-  { id: 'lin_w2', x: -38, z: 13, w: 8, d: 14, h: 10, kind: 'building', color: '#a87d43' },
-  { id: 'lin_w3', x: -38, z: -1, w: 8, d: 14, h: 16, kind: 'building', color: '#6d4a3c' },
-  { id: 'lin_w4', x: -38, z: -15, w: 8, d: 14, h: 10, kind: 'building', color: '#a8643e' },
-  { id: 'lin_w5', x: -38, z: -29.5, w: 8, d: 15, h: 13, kind: 'building', color: '#7d8a78' },
-  { id: 'lin_e1', x: 38, z: 27, w: 8, d: 14, h: 10, kind: 'building', color: '#8f4739' },
-  { id: 'lin_e2', x: 38, z: 13, w: 8, d: 14, h: 16, kind: 'building', color: '#6d4a3c' },
-  { id: 'lin_e3', x: 38, z: -1, w: 8, d: 14, h: 13, kind: 'building', color: '#a87d43' },
-  { id: 'lin_e4', x: 38, z: -15, w: 8, d: 14, h: 10, kind: 'building', color: '#8a4a36' },
-  { id: 'lin_e5', x: 38, z: -29.5, w: 8, d: 15, h: 13, kind: 'building', color: '#8a7d62' },
+  // Lo que creció, y las cuadras que antes cerraban el barrio.
+  ...CHAPINERO_GROWN,
+  { id: 'cua_w1', x: -38, z: 27, w: 8, d: 14, h: 13, kind: 'building', color: '#8a4a36' },
+  { id: 'cua_w3', x: -38, z: -1, w: 8, d: 14, h: 16, kind: 'building', color: '#6d4a3c' },
+  { id: 'cua_w5', x: -38, z: -29.5, w: 8, d: 15, h: 13, kind: 'building', color: '#7d8a78' },
+  { id: 'cua_e1', x: 38, z: 27, w: 8, d: 14, h: 10, kind: 'building', color: '#8f4739' },
+  { id: 'cua_e3', x: 38, z: -1, w: 8, d: 14, h: 13, kind: 'building', color: '#a87d43' },
+  { id: 'cua_e5', x: 38, z: -29.5, w: 8, d: 15, h: 13, kind: 'building', color: '#8a7d62' },
   { id: 'lin_s1', x: -27, z: 38, w: 22, d: 8, h: 10, kind: 'building', color: '#a8643e' },
   { id: 'lin_s2', x: -11, z: 38, w: 10, d: 8, h: 13, kind: 'building', color: '#8a7d62' },
   { id: 'lin_s3', x: 11, z: 38, w: 10, d: 8, h: 10, kind: 'building', color: '#8f4739' },
   { id: 'lin_s4', x: 27, z: 38, w: 22, d: 8, h: 13, kind: 'building', color: '#6d4a3c' },
-  { id: 'lin_n1', x: -21.4, z: -41, w: 25.2, d: 8, h: 10, kind: 'building', color: '#8f4739' },
-  { id: 'lin_n2', x: 21.4, z: -41, w: 25.2, d: 8, h: 13, kind: 'building', color: '#a87d43' },
+  { id: 'cua_n1', x: -21.4, z: -41, w: 25.2, d: 8, h: 10, kind: 'building', color: '#8f4739' },
+  { id: 'cua_n2', x: 21.4, z: -41, w: 25.2, d: 8, h: 13, kind: 'building', color: '#a87d43' },
   { id: 'tun_boca', x: 0, z: 35, w: 12.2, d: 2, h: 4.4, kind: 'wall', color: '#454844' },
 
   // Carrera 13, costado occidental: edificio, callejón, librería, edificio.
@@ -298,6 +296,7 @@ const CHAPINERO: District = {
     { id: 'floor_libreria', x: -13.5, z: 11, w: 8.9, d: 7.6, y: 0.04, color: 0x5c4b3a, ceilingY: 4, label: 'Librería El Zaguán' },
     { id: 'floor_pasaje', x: 16.2, z: 25, w: 15.4, d: 6.2, y: 0.04, color: 0x66635a, ceilingY: 4.1, label: 'Pasaje Chapinero' },
     { id: 'floor_basilica', x: 0, z: -46.4, w: 15.9, d: 21.4, y: 0.72, color: 0x6b6257, ceilingY: 10, label: 'Basílica de Lourdes' },
+    ...CHAPINERO_INTERIORS,
   ],
   electric: [
     { id: 'elec_carrera13', x: -4.6, z: 18, radius: 1.8, poleX: -6, poleZ: 14 },
@@ -327,6 +326,7 @@ const CHAPINERO: District = {
     { id: 'chap_azotea', x: 14.8, z: 3.2, y: 4.2, rare: true, items: { arrows: 6, pistolAmmo: 10, alcohol: 3 } },
     { id: 'chap_hippies', x: 28.6, z: 6, y: 0.6, rare: true, items: { herbs: 5, alcohol: 3, cloth: 3 } },
     { id: 'chap_basilica', x: 0, z: -54.8, y: 1.3, rare: true, items: { shotgunAmmo: 6, pistolAmmo: 14, scrap: 5, gunpowder: 4, wood: 4 } },
+    ...CHAPINERO_LOOT,
   ],
   notes: notesOf('chapinero'),
   ziplines: zipsOf('chapinero'),
@@ -335,33 +335,31 @@ const CHAPINERO: District = {
     ['errante', 3.2, 9.4], ['errante', 0, 14], ['errante', 6.6, -2], ['errante', -28, 23], ['saqueador', 14, 25], ['chasqueador', -11, 12.4],
     ['errante', 26, 1], ['saqueador', 28, 13], ['errante', -10, -22], ['errante', 6, -16], ['saqueador', -1, -28], ['chasqueador', 24, -30],
     ['chasqueador', 0, -44], ['bruto', 1.6, -50],
+    ...CHAPINERO_RESIDENTS,
   ],
   ambush: [['errante', -22, 18], ['errante', 21.6, 10.4], ['chasqueador', 0, -13]],
-  flares: [[0.4, -12.4], [-20.6, -9], [22.8, 9], [-28, -8]],
+  flares: [[0.4, -12.4], [-20.6, -9], [22.8, 9], [-28, -8], [-44.6, 0], [47, 0]],
   guard: { x: 2.6, z: 31 },
   bench: { x: 21, z: 24.1 },
   tunnel: null,
   water: null,
-  zoneAt: chapineroZone,
+  zoneAt: (x, z, y) => chapineroGrownZone(x, z, y) ?? chapineroZone(x, z, y),
   look: {
     styles: {
-      lin_w1: 'comercial', lin_w2: 'colonial', lin_w3: 'industrial', lin_w4: 'colonial', lin_w5: 'comercial',
-      lin_e1: 'colonial', lin_e2: 'industrial', lin_e3: 'comercial', lin_e4: 'colonial', lin_e5: 'comercial',
-      lin_s1: 'colonial', lin_s2: 'comercial', lin_s3: 'colonial', lin_s4: 'industrial', lin_n1: 'colonial', lin_n2: 'comercial',
+      cua_w1: 'comercial', cua_w3: 'industrial', cua_w5: 'comercial',
+      cua_e1: 'colonial', cua_e3: 'comercial', cua_e5: 'comercial',
+      lin_s1: 'colonial', lin_s2: 'comercial', lin_s3: 'colonial', lin_s4: 'industrial', cua_n1: 'colonial', cua_n2: 'comercial',
       chap_b1: 'comercial', chap_b2: 'industrial', chap_b3: 'comercial', chap_b4: 'colonial',
     },
-    backdrop: [
-      [-52, 20, 12, 13, 19, 'industrial', '#6d4a3c'], [-52, -10, 12, 14, 22, 'comercial', '#8a7d62'], [-46, -46, 13, 12, 16, 'colonial', '#a8643e'],
-      [52, 22, 12, 13, 22, 'comercial', '#8a7d62'], [52, -8, 12, 14, 19, 'industrial', '#70463a'], [46, -48, 13, 12, 19, 'industrial', '#6d4a3c'],
-      [-18, 52, 14, 10, 19, 'industrial', '#6d4a3c'], [0, 50, 13, 10, 13, 'comercial', '#8a7d62'], [22, 52, 14, 10, 16, 'colonial', '#8f4739'],
-      [-22, -56, 14, 10, 19, 'comercial', '#8a7d62'], [24, -57, 14, 10, 22, 'industrial', '#70463a'],
-    ],
+    backdrop: [],
     trees: [
       [-13, -18, 1.3], [13, -18, 1.35], [28.6, 5, 1.2], [27.2, -4.4, 1.4], [31.6, 23, 1.1], [-31.4, 9.6, 1.1], [-29.6, -22, 1.2],
       [30.4, -27, 1.2], [-21, 5.4, 0.9], [23, -7.6, 1], [-11.4, -11.6, 0.9], [11.6, -30.4, 0.9],
+      [50, 5, 1.4], [55.6, -7, 1.3], [52, 16, 1.2], [70, -8, 1.3], [44, 6, 1.1], [68, 19, 1.2], [-42.6, 17, 1.1], [-30.6, -52, 1.2], [-15.6, -60, 1.1], [-64, -58, 1.3], [66, -47, 1.2],
     ],
-    fires: [[-5, -28], [14, 24], [4, 4]],
-    lamps: [[-6, 28], [6, 21], [-6, 14], [6, 3], [-6, -4], [-19.4, -12.6], [19.4, -12.6], [-11, -30], [11.4, -28]],
+    fires: [[-5, -28], [14, 24], [4, 4], [-50, -15.2], [-66.2, -40], [60.6, 4], [45.6, -30], [28, -46.6], [-48.2, 7.6]],
+    paved: [[57, 4, 30, 36, 'losa'], [-23, -55, 21, 12, 'espiga'], [-54, -15.4, 18, 14, 'losa']],
+    lamps: [[-6, 28], [6, 21], [-6, 14], [6, 3], [-6, -4], [-19.4, -12.6], [19.4, -12.6], [-11, -30], [11.4, -28], [-44.8, 3], [-65.4, -22], [-44.6, 24], [46, -4], [61, 10.4], [45.6, -16], [22, -46.4], [-23, -46.8]],
     sidewalks: [
       ...row(32.5, -9, -3).flatMap((z): Array<[number, number, number]> => [[-7, z, EAST], [7, z, -EAST]]),
     ],
@@ -370,8 +368,10 @@ const CHAPINERO: District = {
     drains: [[-5.3, 25], [5.3, 1], [-5.3, 6.6]],
     bollards: [-10.6, -8, 8, 10.6, 13.2, -13.2].map((x): [number, number] => [x, -10.6]),
     laneDashes: row(26, -8, -6).map((z): [number, number] => [0, z]),
-    peaks: [[98, -40, 40, 36], [100, 16, 42, 40], [92, 64, 38, 30], [78, -92, 40, 38], [-104, -60, 34, 16]],
+    peaks: [[122, -40, 40, 36], [124, 16, 42, 40], [112, 70, 38, 30], [92, -114, 40, 38], [-128, -60, 34, 16]],
     signs: [
+      { x: -45.7, y: 5.6, z: 3, yaw: EAST, w: 7, text: 'GALERÍAS', color: '#28505a' },
+      { x: 56, y: 3.3, z: -17.7, yaw: 0, w: 3.4, text: 'EDIFICIO CALLE 60', color: '#3b352c' },
       { x: -8.42, y: 3.25, z: 11, yaw: EAST, w: 5.2, text: 'LIBRERÍA EL ZAGUÁN', color: '#5a2f26' },
       { x: 8.4, y: 3.7, z: 25, yaw: -EAST, w: 6, text: 'PASAJE CHAPINERO', color: '#28505a' },
       { x: 24.02, y: 3.7, z: 25, yaw: EAST, w: 6, text: 'PASAJE CHAPINERO', color: '#28505a' },

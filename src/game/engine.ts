@@ -4426,6 +4426,9 @@ export class CerrosGameEngine {
     const chest = this.py + (this.isCrouching ? 0.7 : 1.25) - e.y - 1.4;
     const flat = Math.hypot(this.px - e.x, this.pz - e.z) || 1;
     e.avatar.setFar(flat > 18);
+    // Más allá de una cuadra y media, entre la niebla, no se distingue.
+    e.rig.root.visible = flat < 62;
+    if (flat >= 62) return;
     e.track.slope = flat < 25 ? this.climbing(e.track, e.y, dt) : 0;
     const raised = armed && (e.state === 'windup' || e.state === 'attack' || e.state === 'chase');
     e.avatar.update(dt, {

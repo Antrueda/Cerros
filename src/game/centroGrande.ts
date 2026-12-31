@@ -1,3 +1,4 @@
+import { CASAS, block, casa, cone, edge, rail, stall, wall } from './manzanas';
 import { flight } from './stairs';
 import { car, transmilenio } from './traffic';
 import type { BoxObstacle, EnemyType, InteractiveDoorDef, InteriorFloorDef } from './types';
@@ -6,46 +7,6 @@ import type { LootNodeSeed } from './worldData';
 /** Lo que creció del centro: San Victorino al occidente, la Plaza de Bolívar al sur y La Candelaria al oriente. */
 
 const PIEDRA = '#a8946f';
-const CASAS = ['#b58d46', '#8f4739', '#5f7f86', '#a8643e', '#7d8a78', '#a87d43'];
-
-/** Hilera de manzanas que cierra el borde; `side` dice hacia dónde dan la cara. */
-function edge(side: 'n' | 's' | 'e' | 'w', id: string, face: number, from: number, to: number, heights: number[]): BoxObstacle[] {
-  const out = side === 's' || side === 'e' ? 4 : -4;
-  const long = (to - from) / heights.length;
-  return heights.map((h, i) => {
-    const mid = from + long * (i + 0.5);
-    const across = side === 'n' || side === 's';
-    return {
-      id: `lin_${side}${id}${i}`, h, kind: 'building' as const, color: CASAS[(i * 5 + id.charCodeAt(0)) % CASAS.length],
-      ...(across ? { x: mid, z: face + out, w: long, d: 8 } : { x: face + out, z: mid, w: 8, d: long }),
-    };
-  });
-}
-
-/** Casa de un piso con azotea por la que se camina. */
-const casa = (id: string, x0: number, x1: number, z0: number, z1: number, color: number): BoxObstacle =>
-  ({ id: `casa_${id}`, x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0, h: 3.5, kind: 'terrace', color: CASAS[color] });
-
-const block = (id: string, x0: number, x1: number, z0: number, z1: number, h: number, color: number): BoxObstacle =>
-  ({ id, x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0, h, kind: 'building', color: CASAS[color] });
-
-const wall = (id: string, x0: number, x1: number, z0: number, z1: number, h: number, color: string, y = 0): BoxObstacle =>
-  ({ id, x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0, h, y, kind: 'wall', color });
-
-/** Puesto de mercado: mesón que se salta y toldo encima. */
-const stall = (id: string, x: number, z: number, color: string, turned = false): BoxObstacle[] => {
-  const [w, d] = turned ? [1.6, 3.4] : [3.4, 1.6];
-  return [
-    { id: `mesa_${id}`, x, z, w, d, h: 1.05, kind: 'crate', vaultable: true },
-    { id: `toldo_${id}`, x, z, w: w + 0.9, d: d + 0.9, y: 2.4, h: 0.08, kind: 'wall', color },
-  ];
-};
-
-const rail = (id: string, x: number, z0: number, z1: number): BoxObstacle =>
-  ({ id: `mon_baranda_${id}`, x, z: (z0 + z1) / 2, w: 0.12, d: z1 - z0, y: 0.875, h: 1.05, kind: 'barrier', vaultable: true });
-
-const cone = (id: string, x: number, z: number, turned = false): BoxObstacle =>
-  ({ id, x, z, w: turned ? 0.9 : 3.6, d: turned ? 3.6 : 0.9, h: 1.05, kind: 'barrier', vaultable: true });
 
 export const GROWN_OBSTACLES: BoxObstacle[] = [
   // Bordes del barrio.
@@ -85,9 +46,9 @@ export const GROWN_OBSTACLES: BoxObstacle[] = [
   ...flight('gr_estn', -61, -19.2, 'z+', 1.2, 3.6, 0, 0.875),
   { id: 'est_techo', x: -61, z: -3, w: 5, d: 28, y: 3.6, h: 0.25, kind: 'terrace' },
   ...[-16.5, -9.75, -3, 3.75, 10.5].map((z, i): BoxObstacle => ({ id: `est_col_${i}`, x: -62.6, z, w: 0.3, d: 0.3, y: 0.875, h: 2.75, kind: 'pillar' })),
-  rail('est_w1', -62.9, -18, 12),
-  rail('est_e1', -59.1, -18, -12),
-  rail('est_e2', -59.1, 6, 12),
+  rail('est_w1', -62.9, -62.9, -18, 12),
+  rail('est_e1', -59.1, -59.1, -18, -12),
+  rail('est_e2', -59.1, -59.1, 6, 12),
   { id: 'est_banca', x: -61.6, z: 8, w: 0.6, d: 2.4, y: 0.875, h: 0.5, kind: 'crate', vaultable: true },
   ...transmilenio('jimenez', 'dual', -57.55, -3),
   // Mercado de toldos.

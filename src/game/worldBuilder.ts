@@ -484,9 +484,9 @@ export function buildBogotaWorld(textures: ProceduralTexturePack, district: Dist
         new THREE.SphereGeometry(0.14, 8, 8),
         new THREE.MeshBasicMaterial({ color: 0xffd585 })
       );
-      bulb.position.set(inf.x, (inf.ceilingY ?? 3.8) - 0.45, inf.z);
+      bulb.position.set(inf.x, (inf.ceilingY ?? inf.y + 3) - 0.45, inf.z);
       const bl = new THREE.PointLight(0xffbb5e, 6.5, 12, 1.4);
-      bl.position.set(inf.x, (inf.ceilingY ?? 3.8) - 0.85, inf.z);
+      bl.position.set(inf.x, (inf.ceilingY ?? inf.y + 3) - 0.85, inf.z);
       group.add(bulb, bl);
     }
   }
