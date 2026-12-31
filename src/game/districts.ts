@@ -39,6 +39,10 @@ export interface DistrictLook {
   pines?: boolean;
   /** Color del suelo cuando no es asfalto. */
   ground?: string;
+  /** Piso de piedra o ladrillo sobre el monte: x, z, ancho, fondo. */
+  paved?: Array<[x: number, z: number, w: number, d: number, stone: 'laja' | 'espiga']>;
+  /** Fachadas blancas de marcos rojos contra el risco: pared en x, de z a z, y si es de arcos sobre piedra. */
+  houses?: Array<[x: number, from: number, to: number, arcade: boolean]>;
   /** Niebla de más al pie del cerro; se abre al subir. */
   mist?: number;
   lamps: Array<[number, number]>;
@@ -365,8 +369,8 @@ const CHAPINERO: District = {
 const RISE = 3;
 const TIERS: Array<[top: number, from: number, to: number]> = [[3, 8, 26], [6, -10, 8], [9, -28, -10], [12, -58, -28]];
 /** Gradas pegadas al borde `z`: cinco escalones y el borde mismo. */
-const stairs = (id: string, x: number, z: number, y: number): BoxObstacle[] =>
-  [1, 2, 3, 4, 5].map((k) => ({ id: `grada_${id}_${k}`, x, z: z + 5.5 - k, w: 4, d: 1, h: y + k * 0.5, kind: 'terrace' }));
+const stairs = (id: string, x: number, z: number, y: number, w = 4): BoxObstacle[] =>
+  [1, 2, 3, 4, 5].map((k) => ({ id: `grada_${id}_${k}`, x, z: z + 5.5 - k, w, d: 1, h: y + k * 0.5, kind: 'terrace' }));
 const rim = (id: string, x: number, z: number, w: number, d: number, h: number): BoxObstacle => ({ id: `cerro_borde_${id}`, x, z, w, d, h, kind: 'terrace' });
 const MONSERRATE_TREES: Array<[number, number, number]> = [
   // Sobre los riscos que cierran el cerro.
@@ -376,11 +380,11 @@ const MONSERRATE_TREES: Array<[number, number, number]> = [
   [-15, 59, 1], [-7, 58.4, 0.8], [8, 58.6, 0.85], [17, 59, 1.05], [-12, -61, 1.1], [0, -60.6, 0.9], [18, -61, 1.1],
   // En el sendero, con tronco que estorba y cubre.
   [-19.4, 22, 1], [-6, 13.4, 0.9], [4.6, 19.8, 1.05], [19, 11, 0.95], [-3.4, -1.6, 1.1], [7, 3.4, 0.9], [19.4, -4, 1], [-19.6, -3.8, 1.05],
-  [-5.2, -17, 0.95], [9.4, -24.4, 0.9], [-19.4, -24, 1.1], [-6.6, 34, 0.95], [6, 30.6, 0.9], [19.6, 51, 1.1], [-19.4, -47, 1], [19.4, -33, 0.95],
+  [-5.2, -17, 0.95], [-12, -20.6, 0.9], [-19.4, -24, 1.1], [-6.6, 34, 0.95], [6, 30.6, 0.9], [19.6, 51, 1.1], [-19.4, -47, 1], [19.4, -33, 0.95],
 ];
 const MONSERRATE_OBSTACLES: BoxObstacle[] = [
   ...TIERS.map(([h, a, b], i): BoxObstacle => ({ id: `cerro_${i + 1}`, x: 0, z: (a + b) / 2, w: 44, d: b - a, h, kind: 'terrace', climbable: true })),
-  ...stairs('1', 15, 26, 0), ...stairs('2', -16, 8, 3), ...stairs('3', 15, -10, 6), ...stairs('4', 2, -28, 9),
+  ...stairs('1', 15, 26, 0), ...stairs('2', -16, 8, 3), ...stairs('3', 15, -10, 6), ...stairs('4', 8, -28, 9, 14),
   // Riscos: tan altos que ni trepando se salta al otro lado.
   rim('sur', 0, 59.5, 62, 7, 8),
   ...[-1, 1].flatMap((s) => [rim(`b${s}`, s * 26.5, 41, 9, 30, 8), ...TIERS.map(([h, a, b], i) => rim(`${i}${s}`, s * 26.5, (a + b) / 2, 9, b - a, i === 3 ? 18 : h + RISE + 5))]),
@@ -412,7 +416,7 @@ const MONSERRATE_OBSTACLES: BoxObstacle[] = [
   { id: 'puesto_3', x: -1.6, z: 22.6, w: 3, d: 1.1, h: 1.05, y: 3, kind: 'crate', vaultable: true },
   { id: 'puesto_4', x: 2.6, z: -14.2, w: 3, d: 1.1, h: 1.05, y: 9, kind: 'crate', vaultable: true },
   { id: 'puesto_5', x: -3, z: -22.4, w: 3, d: 1.1, h: 1.05, y: 9, kind: 'crate', vaultable: true },
-  { id: 'puesto_6', x: 8.4, z: -18.4, w: 1.1, d: 3, h: 1.05, y: 9, kind: 'crate', vaultable: true },
+  { id: 'puesto_6', x: -7.4, z: -17, w: 1.1, d: 3, h: 1.05, y: 9, kind: 'crate', vaultable: true },
   { id: 'mon_banco', x: 11.6, z: -14, w: 2.6, d: 1.1, h: 0.95, y: 9, kind: 'workbench' },
   // Vía crucis entre la niebla.
   ...[[-9, 3], [0.6, -5.6], [11, -2.4]].map(([x, z], i): BoxObstacle => ({ id: `mon_cruz_${i}`, x, z, w: 1.2, d: 0.8, h: 0.9, y: 6, kind: 'pillar', vaultable: true })),
@@ -420,8 +424,8 @@ const MONSERRATE_OBSTACLES: BoxObstacle[] = [
   { id: 'mon_valla_4', x: -12, z: -4.6, w: 3.4, d: 0.7, h: 1, y: 6, kind: 'barrier', vaultable: true },
 
   // Mirador: baranda sobre la ciudad, abierta en las gradas.
-  { id: 'mon_baranda_1', x: -4.6, z: -28.5, w: 8.6, d: 0.4, h: 1, y: 12, kind: 'barrier', vaultable: true },
-  { id: 'mon_baranda_2', x: 10.2, z: -28.5, w: 11.6, d: 0.4, h: 1, y: 12, kind: 'barrier', vaultable: true },
+  { id: 'mon_baranda_1', x: -4.1, z: -28.5, w: 9.4, d: 0.4, h: 1, y: 12, kind: 'barrier', vaultable: true },
+  { id: 'mon_baranda_2', x: 18.6, z: -28.5, w: 6.4, d: 0.4, h: 1, y: 12, kind: 'barrier', vaultable: true },
   // Santuario.
   { id: 'sant_oeste', x: 1, z: -46, w: 0.6, d: 18, h: 8, y: 12, kind: 'pillar' },
   { id: 'sant_este', x: 15, z: -46, w: 0.6, d: 18, h: 8, y: 12, kind: 'pillar' },
@@ -429,6 +433,10 @@ const MONSERRATE_OBSTACLES: BoxObstacle[] = [
   { id: 'sant_frente_1', x: 3.6, z: -37, w: 5.2, d: 0.6, h: 8, y: 12, kind: 'pillar' },
   { id: 'sant_frente_2', x: 12.4, z: -37, w: 5.2, d: 0.6, h: 8, y: 12, kind: 'pillar' },
   { id: 'sant_dintel', x: 8, z: -37, w: 3.6, d: 0.6, h: 4.4, y: 15.6, kind: 'pillar' },
+  // Pórtico de la entrada: dos columnas, dos machones y la losa del techo.
+  ...[5.6, 10.4].map((x, i): BoxObstacle => ({ id: `sant_porche_${i}`, x, z: -33.2, w: 0.8, d: 0.8, h: 4.8, y: 12, kind: 'pillar' })),
+  ...[1.7, 14.3].map((x, i): BoxObstacle => ({ id: `sant_machon_${i}`, x, z: -33.2, w: 2, d: 0.8, h: 4.8, y: 12, kind: 'pillar' })),
+  { id: 'sant_porche_techo', x: 8, z: -34.8, w: 15.2, d: 4, h: 0.5, y: 16.8, kind: 'pillar' },
   { id: 'sant_torre', x: -0.9, z: -38.4, w: 3, d: 3, h: 13, y: 12, kind: 'pillar' },
   { id: 'sant_tarima', x: 8, z: -52.4, w: 13, d: 4.2, h: 12.5, kind: 'terrace' },
   { id: 'sant_altar', x: 8, z: -53, w: 3.4, d: 1, h: 1, y: 12.5, kind: 'crate', vaultable: true },
@@ -489,7 +497,7 @@ const MONSERRATE: District = {
     ['chasqueador', 8, -43], ['bruto', 8, -49],
   ],
   ambush: [['errante', 12, 22], ['chasqueador', -8, 11], ['errante', 0, -2]],
-  flares: [[0, 44], [12, 12], [-14, 1], [12, -33]],
+  flares: [[0, 44], [12, 12], [-14, 1], [12, -30.6]],
   crowd: [['errante', -4, -39], ['errante', -2, -34.5], ['chasqueador', -8, -47.5], ['errante', -7, -43]],
   guard: { x: 2.6, z: 52.6 },
   bench: { x: 11.6, z: -12.7 },
@@ -506,8 +514,16 @@ const MONSERRATE: District = {
     trees: MONSERRATE_TREES,
     pines: true,
     ground: '#adb38b',
+    paved: [
+      [0, 46, 6, 19, 'laja'], [6, 34, 22, 6, 'laja'], [-7.6, 41, 9.2, 4, 'laja'],
+      [15, 22.6, 4.6, 6.8, 'laja'], [-0.4, 17.4, 35.4, 3.8, 'laja'], [-16, 14.4, 4.6, 2.8, 'laja'],
+      [-16, 5, 4.6, 6, 'laja'], [-0.5, 0.4, 35.6, 3.6, 'laja'], [15, -3.2, 4.6, 3.6, 'laja'],
+      [-14, -19, 16, 18, 'espiga'], [8, -19, 28, 18, 'laja'],
+      [6.5, -32.5, 31, 9, 'laja'], [-14, -38.6, 10, 3.6, 'laja'], [18.6, -47.4, 6.6, 20.8, 'espiga'],
+    ],
+    houses: [[-22, -27.4, -11, false], [22, -26, -11, true], [22, -55, -38, false]],
     mist: 0.013,
-    lamps: [[-6.4, 47], [12, 30], [-12, 12], [19, -6.6], [6, -24.6], [-6.6, -30.4], [18.6, -36]],
+    lamps: [[-6.4, 47], [12, 30], [-12, 12], [19, -6.6], [-0.6, -24.6], [-6.6, -30.4], [18.6, -36]],
     sidewalks: [], crosswalks: [], manholes: [], drains: [], bollards: [], laneDashes: [],
     peaks: [[-92, -30, 52, 62], [-96, 40, 44, 40], [96, -44, 54, 70], [98, 30, 44, 44], [-30, -112, 56, 74], [40, -116, 56, 82]],
     signs: [

@@ -98,6 +98,28 @@ class GameAudio {
     this.noise(0.09, 980 * pitchVar, 0.14, 'lowpass');
   }
 
+  /** Golpe que llega a un cuerpo: bajo que empuja, carne y crujido. */
+  public impact(power: number, metal: boolean) {
+    const v = 0.92 + Math.random() * 0.16;
+    this.tone(118 * v, 34, 0.12 + 0.1 * power, 'sine', 0.26 + 0.2 * power);
+    this.noise(0.06 + 0.05 * power, 340 * v, 0.3 + 0.2 * power, 'lowpass');
+    this.noise(0.035, 1900 * v, 0.1 + 0.12 * power, 'bandpass');
+    if (metal) this.tone(690 * v, 520, 0.16, 'triangle', 0.05);
+  }
+
+  /** Queja de quien recibe el golpe. */
+  public hurtVoice(type: 'errante' | 'chasqueador' | 'bruto' | 'saqueador' | 'jefe') {
+    const v = 0.88 + Math.random() * 0.24;
+    if (type === 'saqueador') {
+      this.tone(215 * v, 128, 0.16, 'sawtooth', 0.07);
+      this.noise(0.1, 900, 0.05, 'bandpass');
+      return;
+    }
+    const base = type === 'bruto' || type === 'jefe' ? 74 : type === 'chasqueador' ? 240 : 132;
+    this.tone(base * v, base * 0.6, 0.2, 'sawtooth', 0.09);
+    this.noise(0.14, base * 5, 0.06, 'bandpass');
+  }
+
   public parry() {
     this.tone(920, 540, 0.18, 'triangle', 0.16);
     this.tone(1480, 1180, 0.22, 'sine', 0.1);
