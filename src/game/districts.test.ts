@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DISTRICTS, groundAt } from './districts';
 import { NavGrid } from './nav';
-import { resolveCircleAABB, ridePoint } from './rules';
+import { floorUnder, resolveCircleAABB, ridePoint, zipBar, zipSpan } from './rules';
 
 const all = Object.values(DISTRICTS);
 
@@ -59,5 +59,36 @@ test('las cabinas pasan por encima del cerro y se cruzan a la misma altura', () 
     assert.ok(p.y >= groundAt(d, p.x - 2.2, p.z) - 0.01 && p.y >= groundAt(d, p.x + 2.2, p.z) - 0.01, `choca en z ${p.z}`);
     const q = ridePoint(down, 1 - i / 100);
     assert.ok(Math.abs(p.y - q.y) < 1e-6 && Math.abs(p.z - q.z) < 1e-6);
+  }
+});
+
+test('colgado de la tirolesa no se choca con nada', () => {
+  for (const d of all) {
+    for (const z of d.ziplines.filter((l) => !l.cabin)) {
+      const { from, to } = zipSpan(z);
+      for (let s = from; s <= to; s += 0.1) {
+        const bar = zipBar(z, s);
+        const feet = bar.y - 2.05;
+        for (const ob of d.obstacles) {
+          const near = Math.abs(bar.x - ob.x) < ob.w / 2 + 0.3 && Math.abs(bar.z - ob.z) < ob.d / 2 + 0.3;
+          assert.ok(!near || (ob.y ?? 0) > bar.y || (ob.y ?? 0) + ob.h < feet, `${z.id} a ${s.toFixed(1)} m roza ${ob.id}`);
+        }
+      }
+      const end = zipBar(z, to);
+      assert.ok(end.y - 1.93 - floorUnder(end.x, end.z, end.y, d.obstacles) < 0.7, `${z.id} suelta desde muy alto`);
+    }
+  }
+});
+
+test('las escaleras tienen escalones de tamaño real', () => {
+  for (const d of all) {
+    const steps = d.obstacles.filter((o) => /^(grada|mons_step|roof_step|azo_(step|n|alto_paso)|bas_grada)_/.test(o.id));
+    assert.ok(steps.length > 10);
+    for (const s of steps) {
+      const alongX = s.w < s.d;
+      const run = Math.min(s.w, s.d);
+      const next = [-1, 1].map((k) => floorUnder(s.x + (alongX ? k * run : 0), s.z + (alongX ? 0 : k * run), 99, d.obstacles) - s.h).sort((a, b) => a - b);
+      assert.ok(next[0] > -0.21 && next[1] > 0.1 && next[1] < 0.21, `${s.id}: ${next}`);
+    }
   }
 });

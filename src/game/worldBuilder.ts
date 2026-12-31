@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import type { ProceduralTexturePack } from './textures';
 import type { InteractiveDoorDef, ZiplineDef } from './types';
 import { groundAt, type District, type Passage } from './districts';
-import { ridePoint } from './rules';
+import { BAR_RADIUS } from './avatar';
+import { ridePoint, ZIP_CABLE } from './rules';
 import { buildLampGlow } from './sky';
 import { CITY_KINDS } from './city';
 import { FLOODED_PARK_BOUNDS, MONSERRATE_SUMMIT, SHELTER_GATE, WORKBENCH_POS } from './worldData';
@@ -39,6 +40,8 @@ export interface BuiltWorld {
   tunnelLights: THREE.PointLight[];
   /** Las dos cabinas del teleférico: cuando una sube, la otra baja. */
   cabins: THREE.Group[];
+  /** Carrito de cada tirolesa. */
+  trolleys: Record<string, THREE.Group>;
   lampGlow: ReturnType<typeof buildLampGlow>;
   /** Lo que las piezas del kit reemplazan al terminar de cargar. */
   legacy: THREE.Object3D[];
@@ -1006,18 +1009,19 @@ export function buildBogotaWorld(textures: ProceduralTexturePack, district: Dist
     }
   }
 
+  const trolleys: Record<string, THREE.Group> = {};
   for (const zDef of district.ziplines) {
     if (zDef.cabin) continue;
-    const startVec = new THREE.Vector3(zDef.startX, zDef.startY + 2.15, zDef.startZ);
-    const endVec = new THREE.Vector3(zDef.endX, zDef.endY + 1.65, zDef.endZ);
+    const startVec = new THREE.Vector3(zDef.startX, zDef.startY + ZIP_CABLE.start, zDef.startZ);
+    const endVec = new THREE.Vector3(zDef.endX, zDef.endY + ZIP_CABLE.end, zDef.endZ);
     const poleMat = new THREE.MeshStandardMaterial({ color: 0xd99f38, roughness: 0.55, metalness: 0.35 });
-    const startPole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 2.35, 8), poleMat);
-    startPole.position.set(zDef.startX, zDef.startY + 1.15, zDef.startZ);
-    const endPole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 1.9, 8), poleMat);
-    endPole.position.set(zDef.endX, zDef.endY + 0.9, zDef.endZ);
+    const startPole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, ZIP_CABLE.start + 0.15, 8), poleMat);
+    startPole.position.set(zDef.startX, zDef.startY + ZIP_CABLE.start / 2 + 0.07, zDef.startZ);
+    const endPole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, ZIP_CABLE.end + 0.15, 8), poleMat);
+    endPole.position.set(zDef.endX, zDef.endY + ZIP_CABLE.end / 2 + 0.07, zDef.endZ);
     const cableCurve = new THREE.LineCurve3(startVec, endVec);
     const cable = new THREE.Mesh(
-      new THREE.TubeGeometry(cableCurve, 12, 0.036, 5, false),
+      new THREE.TubeGeometry(cableCurve, 12, 0.016, 5, false),
       new THREE.MeshBasicMaterial({ color: 0xe6e0d4 })
     );
     const zipRing = new THREE.Mesh(
@@ -1026,7 +1030,26 @@ export function buildBogotaWorld(textures: ProceduralTexturePack, district: Dist
     );
     zipRing.rotation.x = -Math.PI / 2;
     zipRing.position.set(zDef.startX, zDef.startY + 0.05, zDef.startZ);
-    group.add(startPole, endPole, cable, zipRing);
+    // Carrito con la barra de la que uno se cuelga; su origen es el centro de la barra.
+    const trolley = new THREE.Group();
+    const steel = new THREE.MeshStandardMaterial({ color: 0x3c4244, roughness: 0.45, metalness: 0.75 });
+    const tape = new THREE.MeshStandardMaterial({ color: 0x8c2b22, roughness: 0.85 });
+    const part = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) => {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z);
+      m.castShadow = true;
+      trolley.add(m);
+    };
+    part(new THREE.CylinderGeometry(BAR_RADIUS, BAR_RADIUS, 0.5, 10).rotateZ(Math.PI / 2), steel, 0, 0, 0);
+    for (const s of [-1, 1]) {
+      part(new THREE.CylinderGeometry(BAR_RADIUS + 0.002, BAR_RADIUS + 0.002, 0.13, 10).rotateZ(Math.PI / 2), tape, s * 0.15, 0, 0);
+      part(new THREE.BoxGeometry(0.012, ZIP_CABLE.bar + 0.09, 0.07), steel, s * 0.032, (ZIP_CABLE.bar + 0.05) / 2, 0);
+      part(new THREE.CylinderGeometry(0.036, 0.036, 0.03, 12).rotateZ(Math.PI / 2), steel, 0, ZIP_CABLE.bar + 0.05, s * 0.055);
+    }
+    part(new THREE.BoxGeometry(0.05, 0.05, 0.17), steel, 0, ZIP_CABLE.bar + 0.05, 0);
+    trolley.rotation.y = Math.atan2(zDef.endX - zDef.startX, zDef.endZ - zDef.startZ);
+    trolleys[zDef.id] = trolley;
+    group.add(startPole, endPole, cable, zipRing, trolley);
   }
 
   for (const s of district.look.signs) group.add(makeSign(s.text, s.w, s.color, s.x, s.y, s.z, s.yaw));
@@ -1068,6 +1091,7 @@ export function buildBogotaWorld(textures: ProceduralTexturePack, district: Dist
     tunnelLights,
     lampGlow,
     cabins,
+    trolleys,
     legacy,
     cars,
     dispose,

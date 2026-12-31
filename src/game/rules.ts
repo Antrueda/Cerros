@@ -191,12 +191,12 @@ export const ZIPLINES: ZiplineDef[] = [
   {
     id: 'zip_rooftop_shelter',
     label: 'Tirolesa al Refugio',
-    startX: 10.6,
+    startX: 9.2,
     startY: 2.8,
-    startZ: -17.0,
-    endX: 4.4,
+    startZ: -8.5,
+    endX: 7.6,
     endY: 0.2,
-    endZ: 9.8,
+    endZ: 10,
   },
   {
     id: 'zip_azotea_lourdes',
@@ -204,7 +204,7 @@ export const ZIPLINES: ZiplineDef[] = [
     label: 'Tirolesa a la plaza',
     startX: 10.6,
     startY: 4.2,
-    startZ: 2.2,
+    startZ: 1.8,
     endX: 4.2,
     endY: 0.2,
     endZ: -14,
@@ -234,6 +234,22 @@ export const ZIPLINES: ZiplineDef[] = [
     cabin: { towers: [[-19, 13.9], [17, 10.5]], seconds: 13 },
   },
 ];
+
+/** Altura del cable sobre el piso en cada poste, y de la barra bajo el cable. */
+export const ZIP_CABLE = { start: 2.55, end: 2.25, bar: 0.16 };
+
+/** Tramo que se recorre colgado: deja libres los dos postes. */
+export function zipSpan(z: ZiplineDef): { from: number; to: number; length: number } {
+  const length = Math.hypot(z.endX - z.startX, z.endZ - z.startZ);
+  return { from: 0.75, to: length - 1.2, length };
+}
+
+/** Centro de la barra de la que se cuelga, a `s` metros del primer poste. */
+export function zipBar(z: ZiplineDef, s: number): { x: number; y: number; z: number } {
+  const t = s / zipSpan(z).length;
+  const mix = (a: number, b: number) => a + (b - a) * t;
+  return { x: mix(z.startX, z.endX), y: mix(z.startY + ZIP_CABLE.start, z.endY + ZIP_CABLE.end) - ZIP_CABLE.bar, z: mix(z.startZ, z.endZ) };
+}
 
 /** Punto del recorrido de una tirolesa o cabina, de 0 a 1. */
 export function ridePoint(z: ZiplineDef, t: number): { x: number; y: number; z: number } {
@@ -1343,6 +1359,16 @@ export function ceilingAbove(x: number, z: number, y: number, radius: number, ob
 /** Techo sólido de un interior: se camina por encima y no se atraviesa por ningún lado. */
 export function roofObstacle(f: InteriorFloorDef): BoxObstacle | null {
   return f.ceilingY ? { id: `techo_${f.id}`, x: f.x, z: f.z, w: f.w + 0.8, d: f.d + 0.8, y: f.ceilingY - 0.05, h: 0.42, kind: 'terrace' } : null;
+}
+
+/** Piso exacto bajo un pie: la cara de arriba más alta que no pase de `reach`. */
+export function floorUnder(x: number, z: number, reach: number, obstacles: BoxObstacle[]): number {
+  let top = 0;
+  for (const ob of obstacles) {
+    const h = (ob.y ?? 0) + ob.h;
+    if (h > top && h <= reach && Math.abs(x - ob.x) <= ob.w / 2 && Math.abs(z - ob.z) <= ob.d / 2) top = h;
+  }
+  return top;
 }
 
 export function resolveCircleAABB(

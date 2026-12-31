@@ -23,7 +23,7 @@ import {
   type CharacterRig,
   type EnemyRig,
 } from './characterMesh';
-import { loadNpc, PlayerAvatar, STANDING, type AvatarState } from './avatar';
+import { loadNpc, PlayerAvatar, STANDING, ZIP_REACH, type AvatarState } from './avatar';
 import { NavGrid, type FlowField } from './nav';
 import { GRAB, MANTLE, moveDuration, movePose, type ParkourMove } from './parkour';
 import { ENEMY_LOOKS, MATEO } from './npc';
@@ -69,6 +69,9 @@ import {
   repairGate,
   resolveCircleAABB,
   ridePoint,
+  floorUnder,
+  zipBar,
+  zipSpan,
   roofObstacle,
   swingContact,
   swingPose,
@@ -498,7 +501,12 @@ export class CerrosGameEngine {
   private grabTimer = 0;
   private reloadTimer = 0;
   private activeZipline: ZiplineDef | null = null;
+  private slope = 0;
   private ziplineT = 0;
+  /** Viaje en la tirolesa: agarre de 0 a 1, metros recorridos, velocidad y balanceo del cuerpo. */
+  private zip = { grab: 0, dur: 1, s: 0, v: 0, swing: 0, swingV: 0, from: { x: 0, y: 0, z: 0, yaw: 0 } };
+  /** Metros a los que está cada carrito; suelto vuelve solo al inicio. */
+  private trolleyAt: Record<string, number> = {};
   /** Cuál de las dos cabinas está arriba. */
   private cabinUp = 1;
   private foundNotes: string[] = [];
@@ -2324,9 +2332,10 @@ export class CerrosGameEngine {
       if (Math.hypot(this.px - zDef.startX, this.pz - zDef.startZ) < 2.6 && Math.abs(this.py - zDef.startY) < 1.8) {
         this.activeZipline = zDef;
         this.ziplineT = 0;
-        gameAudio.ziplineWhoosh();
-        if (zDef.cabin) this.boardCabin(zDef);
-        else this.showBanner(`Deslizando por ${zDef.label}`);
+        if (zDef.cabin) {
+          gameAudio.ziplineWhoosh();
+          this.boardCabin(zDef);
+        } else this.grabZipline(zDef);
         this.emitHud();
         return;
       }
@@ -2997,6 +3006,89 @@ export class CerrosGameEngine {
   }
 
   /** La cabina siempre funciona, pero arriba la oyen llegar. */
+  /** Pendiente de la escalera bajo los pies en la dirección (x, z): sube > 0, baja < 0. */
+  private slopeAt(x: number, y: number, z: number, dx: number, dz: number): number {
+    const d = Math.hypot(dx, dz);
+    if (d < 1e-3) return 0;
+    const at = (s: number) => floorUnder(x + (dx / d) * s, z + (dz / d) * s, y + 0.6, this.activeObstacles);
+    const [a, b, c] = [at(-0.45), at(0), at(0.45)];
+    // Un solo desnivel es un andén o una caja, no una escalera.
+    return (b - a) * (c - b) > 0 && Math.abs(c - a) < 0.9 ? (c - a) / 0.9 : 0;
+  }
+
+  private grabZipline(line: ZiplineDef) {
+    const { from } = zipSpan(line);
+    const bar = zipBar(line, from);
+    this.zip = {
+      grab: 0, dur: 0.5 + 0.09 * Math.hypot(bar.x - this.px, bar.z - this.pz), s: from, v: 0, swing: 0, swingV: 0,
+      from: { x: this.px, y: this.py, z: this.pz, yaw: this.pYaw },
+    };
+    this.isAiming = this.isCrouching = this.isGuarding = this.buildMode = false;
+    this.isMoving = this.isSprinting = false;
+    this.slideTimer = this.rollTimer = this.dodgeTimer = this.wallRunTimer = 0;
+    this.squashY = 0.84;
+    gameAudio.vault();
+    this.showBanner(`Deslizando por ${line.label}`);
+  }
+
+  /** Toma impulso, salta a la barra, se desliza colgado y se suelta antes del poste. */
+  private rideZipline(line: ZiplineDef, dt: number) {
+    const z = this.zip;
+    const span = zipSpan(line);
+    const hang = ZIP_REACH * (this.avatar?.height ?? 1);
+    const yaw = Math.atan2(line.endX - line.startX, line.endZ - line.startZ);
+    let pull = 0;
+    if (z.grab < 1) {
+      z.grab = Math.min(1, z.grab + dt / z.dur);
+      if (z.grab === 1) {
+        z.v = 1.5;
+        z.swingV = 1.6;
+        gameAudio.ziplineWhoosh();
+      }
+    } else {
+      const before = z.v;
+      z.v = Math.min(z.v + 6.5 * dt, 10.5, Math.sqrt(2 * 9 * Math.max(0, span.to - z.s) + 4));
+      pull = (z.v - before) / Math.max(dt, 1e-4);
+      z.s = Math.min(span.to, z.s + z.v * dt);
+    }
+    // Las piernas se quedan atrás al arrancar y se adelantan al frenar.
+    const rest = THREE.MathUtils.clamp(pull / 18, -0.45, 0.45);
+    z.swingV += ((rest - z.swing) * 22 - z.swingV * 3.2) * dt;
+    z.swing += z.swingV * dt;
+    const bar = zipBar(line, z.s);
+    const walk = THREE.MathUtils.smoothstep(z.grab, 0, 0.95);
+    const leap = THREE.MathUtils.smoothstep(z.grab, 0.4, 1);
+    // Rodea el poste por el lado en el que ya estaba.
+    const side = (z.from.x - bar.x) * Math.cos(yaw) - (z.from.z - bar.z) * Math.sin(yaw) >= 0 ? 1 : -1;
+    const round = side * 0.42 * Math.sin(Math.PI * walk);
+    this.px = THREE.MathUtils.lerp(z.from.x, bar.x, walk) + Math.cos(yaw) * round;
+    this.py = THREE.MathUtils.lerp(z.from.y, bar.y - hang, leap);
+    this.pz = THREE.MathUtils.lerp(z.from.z, bar.z, walk) - Math.sin(yaw) * round;
+    this.pYaw = z.from.yaw + Math.atan2(Math.sin(yaw - z.from.yaw), Math.cos(yaw - z.from.yaw)) * THREE.MathUtils.smoothstep(z.grab, 0, 0.5);
+    this.trolleyAt[line.id] = z.s;
+    this.vy = 0;
+    this.grounded = false;
+    this.floorY = this.airPeakY = this.py;
+    if (z.s < span.to) return;
+    // Se suelta casi a ras de piso y cae de pie.
+    this.activeZipline = null;
+    this.floorY = this.nav.floor(this.px, this.pz);
+    this.squashY = 0.85;
+    gameAudio.landingRoll();
+  }
+
+  private placeTrolleys(dt: number) {
+    for (const line of this.district.ziplines) {
+      const trolley = this.world.trolleys[line.id];
+      if (!trolley) continue;
+      const { from } = zipSpan(line);
+      const s = Math.max(from, (this.trolleyAt[line.id] ?? from) - (this.activeZipline === line ? 0 : 5 * dt));
+      this.trolleyAt[line.id] = s;
+      const bar = zipBar(line, s);
+      trolley.position.set(bar.x, bar.y, bar.z);
+    }
+  }
+
   private boardCabin(line: ZiplineDef) {
     this.isAiming = this.isCrouching = this.buildMode = false;
     const up = line.endY > line.startY;
@@ -3398,7 +3490,9 @@ export class CerrosGameEngine {
       return;
     }
 
-    if (this.rollTimer > 0) {
+    if (this.activeZipline && !this.activeZipline.cabin) {
+      this.rideZipline(this.activeZipline, dt);
+    } else if (this.rollTimer > 0) {
       this.rollTimer -= dt;
       const fx = Math.sin(this.pYaw);
       const fz = Math.cos(this.pYaw);
@@ -3458,7 +3552,9 @@ export class CerrosGameEngine {
       else this.stamina = Math.min(this.maxStamina, this.stamina + (this.perk('camiseta') ? 23 : 20) * mods.staminaRegenMult * dt);
 
       const baseSpeed = this.listenMode ? 2.6 : this.isGuarding ? 3.2 : this.isCrouching ? 3.6 : wantSprint ? 8.4 : this.isAiming ? 3.8 : 5.7;
-      const speed = baseSpeed * mods.moveSpeedMult;
+      this.slope = THREE.MathUtils.damp(this.slope, this.grounded ? this.slopeAt(this.px, this.py, this.pz, mx, mz) : 0, 8, dt);
+      // En las escaleras se afloja el paso.
+      const speed = baseSpeed * mods.moveSpeedMult * (1 - 0.56 * Math.min(1, Math.abs(this.slope) / 0.2));
 
       if (moving) {
         const res = resolveCircleAABB(this.px + mx * speed * dt, this.pz + mz * speed * dt, this.py, 0.44, this.activeObstacles);
@@ -3537,14 +3633,21 @@ export class CerrosGameEngine {
         }
       }
 
-      this.vy -= 21 * dt;
-      this.py += this.vy * dt;
+      // Subir o bajar un escalón es seguir caminando: ni saltar de golpe ni caer.
+      const rise = this.floorY - this.py;
+      const step = this.grounded && this.vy === 0 && rise !== 0 && rise >= -0.45 && rise <= 0.72;
+      if (step) this.py = Math.abs(rise) < 0.004 ? this.floorY : THREE.MathUtils.damp(this.py, this.floorY, 12, dt);
+      else {
+        this.vy -= 21 * dt;
+        this.py += this.vy * dt;
+      }
       const top = this.headroom();
       if (this.py > top) {
         this.py = top;
         this.vy = Math.min(0, this.vy);
       }
-      if (this.py <= this.floorY) {
+      if (step) this.airPeakY = this.py;
+      else if (this.py <= this.floorY) {
         const dropH = this.airPeakY - this.floorY;
         if (!this.grounded && dropH >= 2.2) {
           // Automatic hero parkour landing roll off Monserrate / tall roofs!
@@ -3564,9 +3667,9 @@ export class CerrosGameEngine {
       }
     }
 
-    // Smooth step-up when walking onto Monserrate stone terraces
-    if (this.grounded && this.py < this.floorY) {
-      this.py = THREE.MathUtils.damp(this.py, this.floorY, 18, dt);
+    // Al rodar o esquivar también se sube el escalón de a poco.
+    if (this.grounded && (this.rollTimer > 0 || this.dodgeTimer > 0) && this.py < this.floorY) {
+      this.py = THREE.MathUtils.damp(this.py, this.floorY, 12, dt);
     }
 
     // Update Build Mode Ghost Preview position & validity
@@ -3627,25 +3730,8 @@ export class CerrosGameEngine {
       }
     }
 
-    // Active zipline ride between North Rooftop and Refugio Plaza
-    if (this.activeZipline?.cabin) {
-      this.rideCabin(this.activeZipline, dt);
-    } else if (this.activeZipline) {
-      this.ziplineT += dt * 0.62;
-      const t = Math.min(1, this.ziplineT);
-      const z = this.activeZipline;
-      this.px = THREE.MathUtils.lerp(z.startX, z.endX, t);
-      this.py = THREE.MathUtils.lerp(z.startY, z.endY, t);
-      this.pz = THREE.MathUtils.lerp(z.startZ, z.endZ, t);
-      this.pYaw = Math.atan2(z.endX - z.startX, z.endZ - z.startZ);
-      this.playerRig.root.position.set(this.px, this.py, this.pz);
-      this.playerRig.root.rotation.y = this.pYaw;
-      if (t >= 1) {
-        this.activeZipline = null;
-        this.rollTimer = 0.25;
-        gameAudio.landingRoll();
-      }
-    }
+    if (this.activeZipline?.cabin) this.rideCabin(this.activeZipline, dt);
+    this.placeTrolleys(dt);
 
     // Clicker grab escape countdown
     if (this.grabEnemy) {
@@ -4039,6 +4125,8 @@ export class CerrosGameEngine {
       ...STANDING,
       weapon: armed ? 'shotgun' : 'machete',
       infected: e.type !== 'saqueador',
+      // De lejos no se nota dónde pisan.
+      ground: flat < 25 ? this.footing : undefined,
       vx: e.track.vx,
       vz: e.track.vz,
       yaw: e.yaw,
@@ -4062,6 +4150,7 @@ export class CerrosGameEngine {
       vx: this.allyTrack.vx,
       vz: this.allyTrack.vz,
       yaw: this.allyYaw,
+      ground: this.footing,
       sprinting: speed > 6.5,
       crouching: this.isCrouching && !target && speed < 5,
       gunRaised: Boolean(target),
@@ -4078,6 +4167,9 @@ export class CerrosGameEngine {
   private perk(id: GarmentId): boolean {
     return hasPerk(id, this.profile.outfit, this.foundGarments());
   }
+
+  /** Dónde apoya cada pie, sin contar lo que queda más arriba de la rodilla. */
+  private footing = (x: number, z: number, y: number) => floorUnder(x, z, y + 0.5, this.activeObstacles);
 
   private updateAvatar(avatar: PlayerAvatar, dt: number) {
     const prev = this.avatarPrev;
@@ -4106,7 +4198,10 @@ export class CerrosGameEngine {
       vault: this.vaultTimer > 0 ? { ...this.vaultMove!, t: 1 - this.vaultTimer / this.vaultDur } : null,
       slide: this.slideTimer > 0,
       wallRunSide: this.wallRunTimer > 0 ? this.wallRunSide : 0,
-      zipline: Boolean(this.activeZipline && !this.activeZipline.cabin),
+      ground: this.footing,
+      slope: this.slope,
+      zipline: this.activeZipline && !this.activeZipline.cabin
+        ? { grab: this.zip.grab, swing: this.zip.swing, bar: zipBar(this.activeZipline, this.zip.s) } : null,
       // El giro se ve entero aunque el impulso dure menos.
       roll: this.avatarRoll > 0 && this.grounded,
       rollYaw: dodging ? Math.atan2(this.dodgeDir.x, this.dodgeDir.z) : this.pYaw,

@@ -8,6 +8,7 @@ import type {
   GarmentId,
 } from './types';
 
+import { flight } from './stairs';
 import { car, transmilenio } from './traffic';
 
 export interface LootNodeSeed {
@@ -98,9 +99,7 @@ export const WORLD_OBSTACLES: BoxObstacle[] = [
   { id: 'jersey_5', x: 1.8, z: -19.5, w: 3.6, d: 0.9, h: 1.05, kind: 'barrier', vaultable: true },
 
   // === AZOTEAS CONECTADAS CON PUENTE Y TIROLESA (East side of Avenida Séptima) ===
-  { id: 'roof_step_1', x: 10.6, z: -4.2, w: 2.4, d: 1.8, h: 0.7, y: 0, kind: 'terrace', climbable: true },
-  { id: 'roof_step_2', x: 10.6, z: -5.8, w: 2.4, d: 1.8, h: 1.4, y: 0, kind: 'terrace', climbable: true },
-  { id: 'roof_step_3', x: 10.6, z: -7.4, w: 2.4, d: 1.8, h: 2.1, y: 0, kind: 'terrace', climbable: true },
+  ...flight('roof_step', 10.6, -3.3, 'z-', 4.8, 2.4, 0, 2.8),
   { id: 'roof_south', x: 10.6, z: -10.2, w: 4.2, d: 4.2, h: 2.8, y: 0, kind: 'terrace', climbable: true },
   { id: 'roof_bridge', x: 10.6, z: -14.7, w: 2.3, d: 5.2, h: 0.25, y: 2.55, kind: 'terrace', climbable: true },
   { id: 'roof_north', x: 10.6, z: -19.4, w: 4.4, d: 4.6, h: 2.8, y: 0, kind: 'terrace', climbable: true },
@@ -125,15 +124,7 @@ export const WORLD_OBSTACLES: BoxObstacle[] = [
   { id: 'plaza_center', x: 0, z: -27.5, w: 2.8, d: 2.8, h: 1.3, kind: 'crate', climbable: true },
 
   // === SENDERO Y SANTUARIO DE MONSERRATE (Elevated stone stairs + summit overlook!) ===
-  { id: 'mons_step_1', x: 0, z: -31.8, w: 7.6, d: 2.4, h: 0.65, y: 0, kind: 'terrace', climbable: true },
-  { id: 'mons_step_2', x: 0, z: -34.0, w: 7.4, d: 2.4, h: 1.3, y: 0, kind: 'terrace', climbable: true },
-  { id: 'mons_step_3', x: 0, z: -36.2, w: 7.2, d: 2.4, h: 1.95, y: 0, kind: 'terrace', climbable: true },
-  { id: 'mons_step_4', x: 0, z: -38.4, w: 7.2, d: 2.4, h: 2.6, y: 0, kind: 'terrace', climbable: true },
-  { id: 'mons_step_5', x: 0, z: -40.6, w: 7.2, d: 2.4, h: 3.25, y: 0, kind: 'terrace', climbable: true },
-  { id: 'mons_step_6', x: 0, z: -42.8, w: 7.2, d: 2.4, h: 3.9, y: 0, kind: 'terrace', climbable: true },
-  { id: 'mons_step_7', x: 0, z: -45.0, w: 7.6, d: 2.4, h: 4.55, y: 0, kind: 'terrace', climbable: true },
-  { id: 'mons_step_8', x: 0, z: -47.2, w: 8.2, d: 2.4, h: 5.2, y: 0, kind: 'terrace', climbable: true },
-  { id: 'mons_step_9', x: 0, z: -49.4, w: 9.0, d: 2.6, h: 5.85, y: 0, kind: 'terrace', climbable: true },
+  ...flight('mons_step', 0, -30.6, 'z-', 19.6, 7.6, 0, 6.4),
   // Panoramic Summit Plaza
   { id: 'mons_summit', x: 0, z: -55.5, w: 18.0, d: 10.6, h: 6.4, y: 0, kind: 'terrace', climbable: true },
   // Monserrate Sanctuary Chapel structure at the back edge of the summit

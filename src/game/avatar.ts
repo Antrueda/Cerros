@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { fist, gripHandle, type HandGrip, type HandPose, type RestFingers } from './hands';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { buildHair, buildOffset, clip, METRICS, shapeFace, shapeFigure, toGeometry, weld, type BodyMetrics } from './bodyGeometry';
@@ -31,10 +32,15 @@ export interface AvatarState {
   vault: (ParkourMove & { t: number }) | null;
   slide: boolean;
   wallRunSide: number;
-  zipline: boolean;
+  /** Colgado de la tirolesa: avance del agarre de 0 a 1, balanceo hacia atrás y centro de la barra (mundo). */
+  zipline: { grab: number; swing: number; bar: { x: number; y: number; z: number } } | null;
   roll: boolean;
   /** Hacia dónde rueda (mundo). */
   rollYaw: number;
+  /** Altura del piso bajo un punto del mundo, para apoyar cada pie en su escalón. */
+  ground?: (x: number, z: number, y: number) => number;
+  /** Escalera que se pisa: sube > 0, baja < 0. */
+  slope?: number;
   /** Infectados: otra forma de andar, y golpean con las manos. */
   infected?: boolean;
   /** 0..1: aturdido y abierto a un remate. */
@@ -47,7 +53,7 @@ export interface AvatarState {
 export const STANDING: AvatarState = {
   weapon: 'machete', vx: 0, vz: 0, yaw: 0, grounded: true, crouching: false, sprinting: false, guarding: false, dead: false,
   gunDir: { x: 0, y: 0, z: 1 }, gunRaised: false, reload: null, melee: null, meleeStep: 1, execution: null, vault: null,
-  slide: false, wallRunSide: 0, zipline: false, roll: false, rollYaw: 0,
+  slide: false, wallRunSide: 0, zipline: null, roll: false, rollYaw: 0,
 };
 
 /** Velocidad (m/s) a la que los pies de cada clip no patinan. */
@@ -61,14 +67,14 @@ export interface Gait {
 }
 
 /** Elige el paso y gira la cadera: no hay clips de caminar de lado ni hacia atrás. */
-export function pickGait(vx: number, vz: number, yaw: number, crouching: boolean, sprinting: boolean): Gait {
+export function pickGait(vx: number, vz: number, yaw: number, crouching: boolean, sprinting: boolean, stairs = false): Gait {
   const speed = Math.hypot(vx, vz);
   if (speed < 0.3) return { clip: crouching ? 'Crouch_Idle_Loop' : 'Idle_Loop', timeScale: 1, hipYaw: 0 };
   let rel = Math.atan2(vx, vz) - yaw;
   rel = Math.atan2(Math.sin(rel), Math.cos(rel));
   const back = Math.abs(rel) > THREE.MathUtils.degToRad(100);
   if (back) rel -= Math.sign(rel) * Math.PI;
-  const clip = crouching ? 'Crouch_Fwd_Loop' : sprinting ? 'Sprint_Loop' : speed < 2.8 ? 'Walk_Loop' : 'Jog_Fwd_Loop';
+  const clip = crouching ? 'Crouch_Fwd_Loop' : sprinting && !stairs ? 'Sprint_Loop' : speed < (stairs ? 3.2 : 2.8) ? 'Walk_Loop' : 'Jog_Fwd_Loop';
   const rate = THREE.MathUtils.clamp(speed / CLIP_SPEED[clip], 0.6, 2.2);
   return { clip, timeScale: back ? -rate : rate, hipYaw: THREE.MathUtils.clamp(rel, -1.25, 1.25) };
 }
@@ -76,19 +82,55 @@ export function pickGait(vx: number, vz: number, yaw: number, crouching: boolean
 interface GunGrip {
   /** Puño del arma respecto al hombro: derecha, arriba y adelante de la mira. */
   hold: [number, number, number];
-  /** Muñecas en ejes del arma (x izquierda, y arriba, z cañón). */
-  right: [number, number, number];
-  left: [number, number, number];
-  leftUnder: boolean;
+  /** Cuánto se perfila el torso para que la izquierda alcance (radianes). */
+  blade: number;
+  /** Cómo la toma cada mano, en ejes del arma (x izquierda, y arriba, z cañón). */
+  right: HandGrip;
+  left: HandGrip;
 }
 
-const GRIPS: Partial<Record<WeaponId, GunGrip>> = {
-  pistol: { hold: [-0.02, -0.1, 0.5], right: [0, 0.0, -0.09], left: [0.07, -0.06, -0.05], leftUnder: false },
-  shotgun: { hold: [0.0, -0.1, 0.3], right: [0, 0.01, -0.09], left: [0.05, -0.05, 0.32], leftUnder: true },
-  ballesta: { hold: [0.0, -0.06, 0.3], right: [0, -0.05, -0.09], left: [0.05, -0.07, 0.2], leftUnder: true },
+export const GRIPS: Partial<Record<WeaponId, GunGrip>> = {
+  pistol: {
+    hold: [-0.02, -0.1, 0.46],
+    blade: 0.12,
+    right: { handle: { at: [0, 0.035, -0.035], axis: [0, 0.97, 0.24], half: [0.016, 0.026] }, palm: [-0.88, 0, -0.48], thumb: [0, 0.97, 0.24], indexAt: [0.004, 0.058, 0.036], thumbAt: [0.026, 0.082, 0.03] },
+    // La izquierda envuelve los dedos de la derecha.
+    left: { handle: { at: [0.004, 0.02, -0.02], axis: [0, 0.97, 0.24], half: [0.026, 0.034] }, palm: [0.97, 0, -0.25], thumb: [0, 0.9, 0.44], thumbAt: [0.036, 0.066, 0.05] },
+  },
+  shotgun: {
+    hold: [0.0, -0.1, 0.3],
+    blade: 0.6,
+    right: { handle: { at: [0, 0.02, -0.03], axis: [0, 0.35, 0.94], half: [0.018, 0.024] }, palm: [-0.8, 0.5, -0.3], thumb: [0, 0.6, 0.8], indexAt: [-0.004, 0.0, 0.055] },
+    left: { handle: { at: [0, 0.02, 0.37], axis: [0, 0, 1], half: [0.024, 0.026] }, palm: [0.45, -0.9, 0], thumb: [0.5, 0, 0.85] },
+  },
+  ballesta: {
+    hold: [0.0, -0.06, 0.3],
+    blade: 0.5,
+    right: { handle: { at: [0, -0.01, -0.06], axis: [0, 0, 1], half: [0.022, 0.032] }, palm: [-0.8, 0.5, -0.3], thumb: [0, 0.6, 0.8], indexAt: [-0.032, -0.02, 0.02] },
+    left: { handle: { at: [0, 0.02, 0.24], axis: [0, 0, 1], half: [0.036, 0.036] }, palm: [0.45, -0.9, 0], thumb: [0.5, 0, 0.85] },
+  },
   // El arco va en la mano izquierda; la derecha queda en la cuerda.
-  bow: { hold: [-0.1, -0.02, 0.5], right: [-0.01, 0.0, -0.2], left: [0.02, 0, -0.06], leftUnder: false },
+  bow: {
+    hold: [0.02, -0.02, 0.44],
+    blade: 0.55,
+    right: { handle: { at: [0, 0.01, -0.09], axis: [0.2, 1, 0], half: [0.006, 0.006] }, palm: [-0.5, 0, -0.85], thumb: [0, 1, 0] },
+    left: { handle: { at: [0, 0, 0.045], axis: [0.2, 1, 0], half: [0.026, 0.026] }, palm: [0.5, 0, -0.85], thumb: [0, 1, 0] },
+  },
 };
+
+/** La carabina de Mateo y de los saqueadores. */
+const CARBINE: GunGrip = {
+  hold: [0.0, -0.1, 0.3],
+  blade: 0.4,
+  right: { handle: { at: [0, -0.035, -0.03], axis: [0, 0.955, 0.296], half: [0.02, 0.022] }, palm: [-0.88, 0, -0.48], thumb: [0, 0.955, 0.296], indexAt: [0, -0.02, 0.045] },
+  left: { handle: { at: [0, 0.016, 0.24], axis: [0, 0, 1], half: [0.024, 0.024] }, palm: [0.45, -0.9, 0], thumb: [0.5, 0, 0.85] },
+};
+
+/** Radio de la empuñadura de cada arma de golpe y de la barra de la tirolesa. */
+const MELEE_RADIUS = 0.025;
+export const BAR_RADIUS = 0.016;
+/** De la barra a los pies con los brazos casi estirados, para una altura normal. */
+export const ZIP_REACH = 1.93;
 
 /** Altura de la cadera del maniquí con el que se grabaron las animaciones. */
 const MANNEQUIN_PELVIS = 0.917;
@@ -212,11 +254,10 @@ type Clips = Record<string, THREE.AnimationClip>;
 interface Rig {
   lower: Clips;
   upper: Clips;
-  /** Giro de cada muñeca respecto al arma, tomado del clip de pistola. */
-  wristR: THREE.Quaternion;
-  wristL: THREE.Quaternion;
-  /** Dedos cerrados como en el clip de pistola, o abiertos en los infectados. */
-  grip: Map<string, THREE.Quaternion>;
+  /** Dedos con la mano abierta, y manos ya acomodadas sobre cada mango. */
+  rest: RestFingers;
+  hands: Map<string, HandPose>;
+  /** Dedos de los infectados. */
   claw: Map<string, THREE.Quaternion>;
 }
 const rigs = new Map<'m' | 'f', Rig>();
@@ -235,7 +276,8 @@ function rigFor(body: 'm' | 'f', model: THREE.Object3D, clips: THREE.AnimationCl
     for (let i = 0; i < f.values.length; i++) f.values[i] *= pelvisScale;
     return f;
   };
-  const rig: Rig = { lower: {}, upper: {}, wristR: new THREE.Quaternion(), wristL: new THREE.Quaternion(), grip: new Map(), claw: new Map() };
+  const rig: Rig = { lower: {}, upper: {}, rest: new Map(), hands: new Map(), claw: new Map() };
+  model.traverse((o) => { if (isFinger(o.name)) rig.rest.set(o.name, { p: o.position.clone(), q: o.quaternion.clone() }); });
   for (const c of clips) {
     const part = (name: string, keep: (t: string) => boolean) =>
       new THREE.AnimationClip(`${c.name}:${name}`, c.duration, c.tracks.filter((t) => keep(t.name)).map(fit));
@@ -243,19 +285,10 @@ function rigFor(body: 'm' | 'f', model: THREE.Object3D, clips: THREE.AnimationCl
     rig.upper[c.name] = part('torso', (t) => !isLower(t) && !isFinger(t));
   }
   const mixer = new THREE.AnimationMixer(model);
-  const pose = (name: string, fingers: Map<string, THREE.Quaternion>) => {
-    const action = mixer.clipAction(clips.find((c) => c.name === name)!).play();
-    mixer.update(0);
-    model.updateMatrixWorld(true);
-    model.traverse((o) => { if (isFinger(o.name)) fingers.set(o.name, o.quaternion.clone()); });
-    if (fingers === rig.grip) {
-      bone('hand_r').getWorldQuaternion(rig.wristR);
-      bone('hand_l').getWorldQuaternion(rig.wristL);
-    }
-    action.stop();
-  };
-  pose('Pistol_Aim_Neutral', rig.grip);
-  pose('Zombie_Idle_Loop', rig.claw);
+  const claw = mixer.clipAction(clips.find((c) => c.name === 'Zombie_Idle_Loop')!).play();
+  mixer.update(0);
+  model.traverse((o) => { if (isFinger(o.name)) rig.claw.set(o.name, o.quaternion.clone()); });
+  claw.stop();
   mixer.uncacheRoot(model);
   rigs.set(body, rig);
   return rig;
@@ -459,7 +492,7 @@ export function loadNpc(look: NpcLook): Promise<() => PlayerAvatar> {
           mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 2);
         });
         // Los materiales no se liberan: Three.js volvería a compilar el sombreador en la siguiente aparición.
-        return new PlayerAvatar(copy, rig, look.profile, [], look.infected);
+        return new PlayerAvatar(copy, rig, look.profile, [], look.infected, CARBINE);
       };
     });
     p.catch(() => npcs.delete(look.id));
@@ -484,6 +517,9 @@ export class PlayerAvatar {
   private gaze = 0;
   private bladeTilt = 0;
   private bodyYaw = 0;
+  private swing = 0;
+  /** Cuánto sube o baja cada pie, y la cadera, respecto al piso plano de la animación. */
+  private footLift = { l: 0, r: 0, hip: 0 };
   private gunDir = new THREE.Vector3(0, 0, 1);
   /** Huesos que se corrigen a mano, con el giro que les dio la animación. */
   private posed: Array<[THREE.Object3D, THREE.Quaternion]> = [];
@@ -495,14 +531,13 @@ export class PlayerAvatar {
   }
 
   /** `owned`: lo creado solo para este perfil; lo compartido entre personajes queda en caché. */
-  constructor(model: THREE.Object3D, private rig: Rig, profile: CharacterProfile, private owned: Array<{ dispose(): void }>, infected = false) {
+  constructor(model: THREE.Object3D, private rig: Rig, profile: CharacterProfile, private owned: Array<{ dispose(): void }>, infected = false, private longGun = GRIPS.shotgun!) {
     this.root.add(model);
     // Alto de la suela.
     model.position.y = 0.018;
     this.height = profile.heightCm / 100 / METRICS[profile.body].height;
     model.traverse((o) => { this.bones[o.name] ??= o; });
-    // Siempre se lleva algo en la mano, menos los infectados.
-    for (const [n, q] of infected ? rig.claw : rig.grip) this.bones[n].quaternion.copy(q);
+    if (infected) for (const [n, q] of rig.claw) this.bones[n].quaternion.copy(q);
     this.mixer = new THREE.AnimationMixer(model);
     for (const n of ['pelvis', 'spine_01', 'spine_02', 'spine_03', 'Head', ...['upperarm', 'lowerarm', 'hand', 'thigh', 'calf', 'foot'].flatMap((b) => [`${b}_l`, `${b}_r`])]) {
       this.posed.push([this.bones[n], this.bones[n].quaternion.clone()]);
@@ -567,8 +602,8 @@ export class PlayerAvatar {
 
   update(dt: number, s: AvatarState, mount?: THREE.Object3D) {
     const damp = THREE.MathUtils.damp;
-    const ranged = GRIPS[s.weapon];
-    const gait = pickGait(s.vx, s.vz, s.yaw, s.crouching, s.sprinting);
+    const ranged = s.weapon === 'shotgun' ? this.longGun : GRIPS[s.weapon];
+    const gait = pickGait(s.vx, s.vz, s.yaw, s.crouching, s.sprinting, Math.abs(s.slope ?? 0) > 0.12);
     let hipGoal = 0;
     let gunGoal = ranged ? 1 : 0;
     let lean = 0;
@@ -613,7 +648,7 @@ export class PlayerAvatar {
       both((l) => this.play(l, 'Slide_Loop', 0.1));
       if (!s.gunRaised) gunGoal = 0;
     } else if (s.zipline) {
-      both((l) => this.play(l, 'Jump_Loop', 0.15));
+      both((l) => this.play(l, 'Idle_Loop', 0.15));
       gunGoal = 0;
     } else if (s.wallRunSide !== 0) {
       both((l) => this.play(l, 'Sprint_Loop', 0.08, 1.2));
@@ -650,6 +685,11 @@ export class PlayerAvatar {
     this.root.rotation.set(0, this.bodyYaw, this.lean);
     // Inclinado sobre el muro: los pies quedan contra él.
     this.root.position.x = this.lean * 0.7;
+    // En la tirolesa el cuerpo es un péndulo que cuelga de la barra.
+    const swing = this.swing = s.zipline ? s.zipline.swing : damp(this.swing, 0, 12, dt);
+    this.root.rotation.x = swing;
+    this.root.position.y = ZIP_REACH * this.height * (1 - Math.cos(swing)) + this.footLift.hip;
+    this.root.position.z = -ZIP_REACH * this.height * Math.sin(swing);
     this.root.updateWorldMatrix(true, true);
 
     const B = this.bones;
@@ -657,6 +697,14 @@ export class PlayerAvatar {
       // La cadera mira hacia donde se camina y el torso sigue al frente.
       rotateWorld(B.pelvis, _q.setFromAxisAngle(UP, this.hipYaw));
       rotateWorld(B.spine_01, _q.setFromAxisAngle(UP, -this.hipYaw));
+    }
+
+    const afoot = s.grounded && !s.dead && !s.roll && !s.slide && !s.zipline && s.vault === null && s.wallRunSide === 0;
+    this.plantFeet(afoot ? s.ground : undefined, dt);
+    if (afoot && s.slope) {
+      // Al subir el pecho va adelante; al bajar, un poco atrás.
+      _x.set(1, 0, 0).applyQuaternion(this.root.getWorldQuaternion(_q));
+      rotateWorld(B.spine_01, new THREE.Quaternion().setFromAxisAngle(_x, THREE.MathUtils.clamp(s.slope, -0.3, 0.6) * 0.3));
     }
 
     if (this.jolt.t < 0.5) {
@@ -669,6 +717,13 @@ export class PlayerAvatar {
 
     this.gunDir.lerp(_a.set(s.gunDir.x, s.gunDir.y, s.gunDir.z), 1 - Math.exp(-(s.gunRaised ? 40 : 12) * dt)).normalize();
     // Antes de colocar el arma, para que siga a la mano ya corregida.
+    if (!s.infected) {
+      const open = s.vault !== null;
+      const armed = ranged && this.gunWeight > 0.3;
+      const free = s.wallRunSide < 0 || !armed;
+      this.curl('r', s.zipline ? this.hand('r', 'barra') : open ? null : armed ? this.hand('r', s.weapon, ranged.right) : this.hand('r', 'golpe'), dt);
+      this.curl('l', s.zipline ? this.hand('l', 'barra') : open || free ? null : this.hand('l', s.weapon, ranged!.left), dt);
+    }
     if (s.vault) this.climb(s.vault);
     else if (s.wallRunSide < 0) this.touchWall();
     if (mount) {
@@ -676,7 +731,7 @@ export class PlayerAvatar {
       else this.holdMelee(mount, dt, s.melee !== null || s.execution !== null || s.guarding);
       mount.visible = !s.zipline;
     }
-    if (s.zipline) this.hangFrom();
+    if (s.zipline) this.hangFrom(s.zipline);
 
     const free = !s.dead && s.stagger == null && s.recoil == null && !s.roll && s.vault === null && !s.slide;
     this.gaze = damp(this.gaze, free ? (s.infected ? 0.7 : 0.55 + 0.35 * this.aimBlend) : 0, 10, dt);
@@ -688,15 +743,40 @@ export class PlayerAvatar {
     }
   }
 
+  /** La mano sobre ese mango; se calcula una vez por cuerpo. Sin `grip` es un puño cerrado sobre una barra. */
+  private hand(side: 'l' | 'r', what: string, grip?: HandGrip): HandPose {
+    const key = `${side}:${grip === this.longGun.right || grip === this.longGun.left ? (this.longGun === CARBINE ? 'carabina' : what) : what}`;
+    let pose = this.rig.hands.get(key);
+    if (!pose) {
+      pose = grip ? gripHandle(side, this.rig.rest, grip) : fist(side, this.rig.rest, what === 'golpe' ? MELEE_RADIUS : BAR_RADIUS);
+      this.rig.hands.set(key, pose);
+    }
+    return pose;
+  }
+
+  /** Abre o cierra los dedos hacia esa pose; sin pose, mano relajada. */
+  private curl(side: 'l' | 'r', pose: HandPose | null, dt: number) {
+    const k = dt > 0 ? 1 - Math.exp(-16 * dt) : 1;
+    for (const [n, { q }] of this.rig.rest) {
+      if (!n.endsWith(side) || n.includes('leaf')) continue;
+      const bone = this.bones[n];
+      const goal = pose?.fingers.get(n) ?? _q.copy(q).multiply(_q2.setFromAxisAngle(_x.set(1, 0, 0), n.startsWith('thumb') ? 0.1 : 0.32));
+      bone.quaternion.slerp(goal, k);
+    }
+  }
+
   /** Arma cuerpo a cuerpo: sale por el lado del pulgar del puño derecho. */
   private holdMelee(mount: THREE.Object3D, dt: number, fighting: boolean) {
     const hand = this.bones.hand_r;
-    // Ejes locales del hueso: +Y hacia los dedos, +Z hacia el pulgar, -X hacia la palma.
-    _a.set(-0.03, 0.085, 0).applyMatrix4(hand.matrixWorld);
     // Al desplazarse la hoja se inclina hacia adelante para no taparse la cara.
     this.bladeTilt = THREE.MathUtils.damp(this.bladeTilt, fighting ? -0.25 : -0.85, 14, dt);
-    const q = hand.getWorldQuaternion(new THREE.Quaternion()).multiply(_q.setFromAxisAngle(_x.set(1, 0, 0), this.bladeTilt));
-    this.placeMount(mount, _a, q);
+    // El mango no gira dentro del puño: es la muñeca la que lo inclina.
+    hand.quaternion.multiply(_q.setFromAxisAngle(_x.set(1, 0, 0), this.bladeTilt + 0.25));
+    hand.updateWorldMatrix(false, true);
+    const { offset, turn } = this.hand('r', 'golpe');
+    const q = hand.getWorldQuaternion(new THREE.Quaternion()).multiply(turn.clone().invert());
+    _a.copy(offset).multiplyScalar(-this.height).applyQuaternion(q).add(hand.getWorldPosition(_b));
+    this.placeMount(mount, _a, q.multiply(_q.setFromAxisAngle(_x.set(1, 0, 0), -0.12)));
   }
 
   private holdGun(grip: GunGrip, s: AvatarState, mount: THREE.Object3D) {
@@ -708,17 +788,20 @@ export class PlayerAvatar {
     _x.crossVectors(UP, dir).normalize();
     rotateWorld(B.spine_02, _q.setFromAxisAngle(_x, -pitch * 0.5));
     rotateWorld(B.spine_03, _q.setFromAxisAngle(_x, -pitch * 0.5));
+    // El hombro izquierdo se adelanta.
+    for (const bone of [B.spine_01, B.spine_02, B.spine_03]) rotateWorld(bone, _q.setFromAxisAngle(UP, (-grip.blade * w) / 3));
 
     _x.crossVectors(UP, dir).normalize();
     _y.crossVectors(dir, _x);
     const gunQ = new THREE.Quaternion().setFromRotationMatrix(_m.makeBasis(_x, _y, dir));
-    const at = (o: THREE.Vector3, v: readonly number[]) => o.set(v[0], v[1], v[2]).applyQuaternion(gunQ);
-
     const shoulder = B.upperarm_r.getWorldPosition(new THREE.Vector3());
-    const gun = at(new THREE.Vector3(), grip.hold).multiplyScalar(THREE.MathUtils.lerp(0.72, 1, this.aimBlend)).add(shoulder);
+    const gun = new THREE.Vector3(...grip.hold).applyQuaternion(gunQ).multiplyScalar(THREE.MathUtils.lerp(0.72, 1, this.aimBlend)).add(shoulder);
 
-    const rightT = at(new THREE.Vector3(), grip.right).add(gun);
-    const leftT = at(new THREE.Vector3(), grip.left).add(gun);
+    const [R, L] = [this.hand('r', s.weapon, grip.right), this.hand('l', s.weapon, grip.left)];
+    const wrist = (g: HandGrip, h: HandPose) =>
+      new THREE.Vector3(...g.handle.at).addScaledVector(h.offset, this.height).applyQuaternion(gunQ).add(gun);
+    const rightT = wrist(grip.right, R);
+    const leftT = wrist(grip.left, L);
     if (s.reload !== null) {
       // La izquierda va dos veces del arma al cinturón.
       const k = (1 - Math.cos(s.reload * Math.PI * 4)) / 2;
@@ -731,18 +814,39 @@ export class PlayerAvatar {
     solveTwoBone(B.upperarm_r, B.lowerarm_r, B.hand_r, handR, _pole.set(-0.7, -1, -0.2).applyQuaternion(facing));
     solveTwoBone(B.upperarm_l, B.lowerarm_l, B.hand_l, handL, _pole.set(0.7, -1, -0.1).applyQuaternion(facing));
 
-    const qR = gunQ.clone().multiply(this.rig.wristR);
-    const qL = gunQ.clone();
-    if (grip.leftUnder) {
-      // Palma hacia arriba y dedos cruzados bajo el guardamanos.
-      _y.set(-0.55, 0.15, 0.8).normalize();
-      _z.set(0.8, 0.1, 0.55).addScaledVector(_y, -_z.dot(_y)).normalize();
-      _x.crossVectors(_y, _z);
-      qL.multiply(_q.setFromRotationMatrix(_m.makeBasis(_x, _y, _z)));
-    } else qL.multiply(this.rig.wristL);
-    this.turnHand(B.hand_r, qR, w);
-    this.turnHand(B.hand_l, qL, w);
+    this.turnHand(B.hand_r, gunQ.clone().multiply(R.turn), w);
+    this.turnHand(B.hand_l, gunQ.clone().multiply(L.turn), w);
     this.placeMount(mount, gun, gunQ);
+  }
+
+  /** Cada pie se apoya en su propio escalón y la cadera baja con el que queda más abajo. */
+  private plantFeet(ground: AvatarState['ground'], dt: number) {
+    const lift = this.footLift;
+    if (!ground && Math.abs(lift.l) + Math.abs(lift.r) + Math.abs(lift.hip) < 0.004) return;
+    const B = this.bones;
+    const base = this.root.parent!.getWorldPosition(new THREE.Vector3()).y;
+    const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(this.root.getWorldQuaternion(_q)).applyAxisAngle(UP, this.hipYaw);
+    for (const side of ['l', 'r'] as const) {
+      const foot = B[`foot_${side}`].getWorldPosition(new THREE.Vector3());
+      let goal = 0;
+      if (ground) {
+        // Talón y punta: el pie sube antes de llegar al borde del escalón.
+        const under = (ahead: number) => ground(foot.x + fwd.x * ahead, foot.z + fwd.z * ahead, base);
+        goal = THREE.MathUtils.clamp(Math.max(under(0), under(0.16)) - base, -0.5, 0.5);
+      }
+      lift[side] = THREE.MathUtils.damp(lift[side], goal, 20, dt);
+    }
+    lift.hip = THREE.MathUtils.damp(lift.hip, Math.min(0, lift.l, lift.r), 10, dt);
+    if (Math.abs(lift.l) + Math.abs(lift.r) + Math.abs(lift.hip) < 0.004) return;
+    for (const side of ['l', 'r'] as const) {
+      const bone = B[`foot_${side}`];
+      const turn = bone.getWorldQuaternion(new THREE.Quaternion());
+      const target = bone.getWorldPosition(new THREE.Vector3());
+      // La cadera ya bajó con el cuerpo; el pie se mide desde el piso.
+      target.y += lift[side] - lift.hip;
+      this.reach('leg', side, target, fwd);
+      this.turnHand(bone, turn, 1);
+    }
   }
 
   private reach(limb: 'arm' | 'leg', side: 'l' | 'r', target: THREE.Vector3, pole: THREE.Vector3, weight = 1) {
@@ -814,13 +918,28 @@ export class PlayerAvatar {
     this.reach('arm', 'l', target, new THREE.Vector3(0, -1, -0.5).applyQuaternion(facing), Math.min(0.9, this.lean * 3));
   }
 
-  private hangFrom() {
+  private hangFrom({ grab, bar }: NonNullable<AvatarState['zipline']>) {
     const B = this.bones;
+    const ramp = (a: number, b: number) => THREE.MathUtils.smoothstep(grab, a, b);
     const facing = this.root.getWorldQuaternion(new THREE.Quaternion());
+    const left = new THREE.Vector3(1, 0, 0).applyQuaternion(facing);
+    // Colgado, las piernas van sueltas: una más recogida que la otra.
+    const loose = ramp(0.45, 1);
+    for (const [bone, angle] of [[B.thigh_l, -0.45], [B.calf_l, 0.85], [B.foot_l, 0.45], [B.thigh_r, 0.02], [B.calf_r, 0.45], [B.foot_r, 0.5]] as const) {
+      rotateWorld(bone, _q.setFromAxisAngle(left, angle * loose));
+    }
+    const palms = this.root.parent!.getWorldQuaternion(new THREE.Quaternion());
     for (const side of ['r', 'l'] as const) {
       const sx = side === 'l' ? 1 : -1;
-      const t = new THREE.Vector3(sx * 0.12, 0.5, 0.05).applyQuaternion(facing).add(B.neck_01.getWorldPosition(_a));
-      solveTwoBone(B[`upperarm_${side}`], B[`lowerarm_${side}`], B[`hand_${side}`], t, _pole.set(sx, 0, 0.4).applyQuaternion(facing));
+      const pose = this.hand(side, 'barra');
+      // Nudillos arriba y palma al frente: los pulgares se miran.
+      if (side === 'r') _m.makeBasis(_x.set(0, 0, -1), _y.set(0, 1, 0), _z.set(1, 0, 0));
+      else _m.makeBasis(_x.set(0, 0, 1), _y.set(0, 1, 0), _z.set(-1, 0, 0));
+      const turn = palms.clone().multiply(_q.setFromRotationMatrix(_m));
+      const wrist = pose.offset.clone().multiplyScalar(this.height).applyQuaternion(pose.turn.clone().invert()).applyQuaternion(turn)
+        .add(_a.set(sx * 0.15, 0, 0).applyQuaternion(palms)).add(_b.set(bar.x, bar.y, bar.z));
+      this.reach('arm', side, wrist, _pole.set(sx, -0.2, 0.5).applyQuaternion(facing), ramp(0.05, 0.6));
+      this.turnHand(B[`hand_${side}`], turn, ramp(0.2, 0.6));
     }
   }
 

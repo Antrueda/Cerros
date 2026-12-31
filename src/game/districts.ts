@@ -1,3 +1,4 @@
+import { flight } from './stairs';
 import { STORY_NOTES, ZIPLINES, getZoneName } from './rules';
 import { car, transmilenio } from './traffic';
 import type {
@@ -193,16 +194,12 @@ const CHAPINERO_OBSTACLES: BoxObstacle[] = [
   { id: 'pas_stall_1', x: 12.4, z: 23, w: 2.6, d: 1, h: 1.05, kind: 'crate', vaultable: true },
   { id: 'pas_stall_2', x: 17.4, z: 26.8, w: 2.6, d: 1, h: 1.05, kind: 'crate', vaultable: true },
   { id: 'pas_bench', x: 21, z: 22.6, w: 2.8, d: 1.2, h: 1.05, kind: 'workbench' },
-  { id: 'azo_step_1', x: 21, z: 16, w: 1.8, d: 2.6, h: 0.7, y: 0, kind: 'terrace', climbable: true },
-  { id: 'azo_step_2', x: 19.2, z: 16, w: 1.8, d: 2.6, h: 1.4, y: 0, kind: 'terrace', climbable: true },
-  { id: 'azo_step_3', x: 17.4, z: 16, w: 1.8, d: 2.6, h: 2.1, y: 0, kind: 'terrace', climbable: true },
+  ...flight('azo_step', 21.9, 16, 'x-', 5.4, 2.6, 0, 2.8),
   { id: 'azo_sur', x: 13, z: 16, w: 7, d: 6, h: 2.8, y: 0, kind: 'terrace', climbable: true },
   { id: 'azo_puente', x: 13, z: 10.4, w: 2.3, d: 5.2, h: 0.25, y: 2.55, kind: 'terrace', climbable: true },
   { id: 'azo_norte', x: 13, z: 4.6, w: 7, d: 6.4, h: 2.8, y: 0, kind: 'terrace', climbable: true },
-  { id: 'azo_n_1', x: 21, z: 6, w: 1.8, d: 2.6, h: 0.7, y: 0, kind: 'terrace', climbable: true },
-  { id: 'azo_n_2', x: 19.2, z: 6, w: 1.8, d: 2.6, h: 1.4, y: 0, kind: 'terrace', climbable: true },
-  { id: 'azo_n_3', x: 17.4, z: 6, w: 1.8, d: 2.6, h: 2.1, y: 0, kind: 'terrace', climbable: true },
-  { id: 'azo_alto_paso', x: 13, z: 5.1, w: 2.6, d: 1.4, h: 3.5, y: 0, kind: 'terrace', climbable: true },
+  ...flight('azo_n', 21.9, 6, 'x-', 5.4, 2.6, 0, 2.8),
+  ...flight('azo_alto_paso', 13, 6.8, 'z-', 2.4, 2.6, 2.8, 1.4),
   { id: 'azo_alto', x: 13, z: 2.9, w: 6, d: 3, h: 4.2, y: 0, kind: 'terrace', climbable: true },
   { id: 'chap_b4', x: 15.5, z: -4.05, w: 8, d: 10.9, h: 10, kind: 'building', color: '#8f4739' },
 
@@ -247,7 +244,7 @@ const CHAPINERO_OBSTACLES: BoxObstacle[] = [
   car('lou_camion', 'camion', -29.6, -15, 0, '#d3cdbd'),
 
   // Basílica: escalinata, dos torres y nave a la que se entra.
-  { id: 'bas_grada_1', x: 0, z: -31.3, w: 10.4, d: 1.4, h: 0.35, kind: 'terrace', climbable: true },
+  ...flight('bas_grada', 0, -30.6, 'z-', 1.4, 10.4, 0, 0.7),
   { id: 'bas_piso', x: 0, z: -45, w: 17.8, d: 26, h: 0.7, kind: 'terrace', climbable: true },
   { id: 'bas_torre_w', x: -7.4, z: -34, w: 4, d: 4, h: 17, kind: 'wall', color: PIEDRA },
   { id: 'bas_torre_e', x: 7.4, z: -34, w: 4, d: 4, h: 17, kind: 'wall', color: PIEDRA },
@@ -374,9 +371,8 @@ const CHAPINERO: District = {
 /** El cerro sube en cuatro terrazas; las gradas van de lado a lado y el teleférico pasa por encima. */
 const RISE = 3;
 const TIERS: Array<[top: number, from: number, to: number]> = [[3, 8, 26], [6, -10, 8], [9, -28, -10], [12, -58, -28]];
-/** Gradas pegadas al borde `z`: cinco escalones y el borde mismo. */
-const stairs = (id: string, x: number, z: number, y: number, w = 4): BoxObstacle[] =>
-  [1, 2, 3, 4, 5].map((k) => ({ id: `grada_${id}_${k}`, x, z: z + 5.5 - k, w, d: 1, h: y + k * 0.5, kind: 'terrace' }));
+/** Gradas pegadas al borde `z`, de una terraza a la siguiente. */
+const stairs = (id: string, x: number, z: number, y: number, w = 4) => flight(`grada_${id}`, x, z + 5, 'z-', 5, w, y, RISE);
 const rim = (id: string, x: number, z: number, w: number, d: number, h: number): BoxObstacle => ({ id: `cerro_borde_${id}`, x, z, w, d, h, kind: 'terrace' });
 const MONSERRATE_TREES: Array<[number, number, number]> = [
   // Sobre los riscos que cierran el cerro.

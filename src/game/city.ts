@@ -289,7 +289,7 @@ function plants(b: Batch, district: District, rnd: () => number) {
   else for (const [i, [x, z, s]] of district.look.trees.entries()) b.add(i % 2 ? 'CommonTree_3' : 'CommonTree_5', place(x, 0, z, rnd() * 6.28, s * 0.95, s * (i % 2 ? 0.8 : 1), s * 0.95), OLIVE, 'hojas');
   // La maleza crece donde nadie pisa: al pie de muros, barreras y edificios.
   for (const ob of district.obstacles) {
-    if ((ob.y ?? 0) > 0 || ob.id.startsWith('grada_') || /bus|taxi|workbench|wardrobe/.test(ob.kind) || /^(farm_counter|tall_bench|tun_pil|lib_shelf|pas_|bas_)/.test(ob.id)) continue;
+    if ((ob.y ?? 0) > 0 || /^(grada|mons_step|roof_step|azo_(step|n|alto_paso)|bas_grada)_/.test(ob.id) || /bus|taxi|workbench|wardrobe/.test(ob.kind) || /^(farm_counter|tall_bench|tun_pil|lib_shelf|pas_|bas_)/.test(ob.id)) continue;
     const per = 2 * (ob.w + ob.d);
     const count = Math.min(14, Math.round(per * 0.32));
     for (let i = 0; i < count; i++) {

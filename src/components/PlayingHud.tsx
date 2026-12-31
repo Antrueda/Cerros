@@ -538,7 +538,7 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
           )}
           {hud.onZipline && (
             <div className="px-3 py-1 rounded bg-[#1b2421]/92 border border-[#e0a63b]/65 text-[11px] font-semibold text-[#f5d27b]">
-              En tirolesa hacia el Refugio
+              Colgado de la tirolesa
             </div>
           )}
           {hud.isReloading && (

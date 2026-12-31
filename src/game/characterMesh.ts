@@ -212,7 +212,7 @@ function buildWeaponMeshes(): { weapons: Record<WeaponId, THREE.Group>; modMeshe
   const ballesta = new THREE.Group();
   const xRail = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.065, 0.58), darkMetal);
   xRail.position.set(0, 0.02, 0.22);
-  const xStock = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.082, 0.26), woodMat);
+  const xStock = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.062, 0.26), woodMat);
   xStock.position.set(0, -0.015, -0.14);
   const xProd = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.028, 0.042), darkMetal);
   xProd.position.set(0, 0.03, 0.46);
