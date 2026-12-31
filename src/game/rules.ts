@@ -2,14 +2,19 @@ import type {
   AgeGroup,
   AgeModifiers,
   BoxObstacle,
+  InteriorFloorDef,
   CharacterEthnicity,
   CharacterProfile,
   CraftingRecipe,
   DifficultyId,
   EnemyType,
+  GarmentId,
+  HitZone,
   InteractiveDoorDef,
+  Loadout,
   Inventory,
   MeleeWeaponId,
+  Outfit,
   RadioMissionState,
   RecipeId,
   ResourceId,
@@ -111,6 +116,75 @@ export const STORY_NOTES: StoryNoteDef[] = [
     x: -16.8,
     z: -24.2,
   },
+  {
+    id: 'note_libreria',
+    district: 'chapinero',
+    title: 'Cuaderno de la librera',
+    author: 'Amparo Rincón',
+    zone: 'Librería El Zaguán',
+    date: '02 Ene · Año 3',
+    text: 'Quemé primero los códigos de derecho y de último los de poesía. Los saqueadores se quedaron con el pasaje. Desde las azoteas hay una tirolesa que cae en la plaza sin pasar por ellos.',
+    x: -11.4,
+    z: 14,
+  },
+  {
+    id: 'note_hippies',
+    district: 'chapinero',
+    title: 'Cinta: La última toca',
+    author: 'Banda del parque',
+    zone: 'Parque de los Hippies',
+    date: '20 Dic · Año 2',
+    text: '«...tocamos hasta que se fue la luz. Las matas del jardín siguen vivas: sirven para curar. Si oyen la campana de Lourdes, no es misa. Es él, golpeando las bancas.»',
+    x: 24.6,
+    z: 4,
+  },
+  {
+    id: 'note_basilica',
+    district: 'chapinero',
+    title: 'Hoja del sacristán',
+    author: 'Hermano Julián',
+    zone: 'Basílica de Lourdes',
+    date: '06 Ene · Año 3',
+    text: 'Subimos la munición al altar para que nadie la buscara ahí. Luego llegó el grande y se quedó con la nave. Es lento para girar: háganlo embestir contra las bancas y péguenle por la espalda.',
+    x: -6.6,
+    z: -52,
+    y: 0.7,
+  },
+  {
+    id: 'note_taquilla',
+    district: 'monserrate',
+    title: 'Cuaderno de la taquilla',
+    author: 'Nubia Castro',
+    zone: 'Estación del teleférico',
+    date: '11 Ene · Año 3',
+    text: 'El teleférico todavía anda con la planta de emergencia, pero chilla como un marrano. Cada vez que sube, los de arriba se amontonan a esperarlo. Quien quiera llegar callado, que se eche las gradas.',
+    x: -9.2,
+    z: 43,
+  },
+  {
+    id: 'note_peregrino',
+    district: 'monserrate',
+    title: 'Promesa de un peregrino',
+    author: 'Sin firma',
+    zone: 'Vía crucis',
+    date: '18 Ene · Año 3',
+    text: 'Subí de rodillas hasta la tercera cruz. De ahí para arriba mandan los saqueadores, que cobran por pasar. Junto a cada risco dejaron una caja: por ahí trepan ellos cuando no quieren usar las gradas.',
+    x: 13,
+    z: -4,
+    y: 6,
+  },
+  {
+    id: 'note_santuario',
+    district: 'monserrate',
+    title: 'Última misa',
+    author: 'Padre Anselmo',
+    zone: 'Santuario de Monserrate',
+    date: '25 Ene · Año 3',
+    text: 'Desde el mirador conté las luces de la ciudad. La primera noche eran cientos; anoche, una sola: la del refugio de La Loma. Dejé lo que teníamos junto al altar para quien venga de allá.',
+    x: 3.4,
+    z: -52.4,
+    y: 12.5,
+  },
 ];
 
 export const ZIPLINES: ZiplineDef[] = [
@@ -124,7 +198,53 @@ export const ZIPLINES: ZiplineDef[] = [
     endY: 0.2,
     endZ: 9.8,
   },
+  {
+    id: 'zip_azotea_lourdes',
+    district: 'chapinero',
+    label: 'Tirolesa a la plaza',
+    startX: 10.6,
+    startY: 4.2,
+    startZ: 2.2,
+    endX: 4.2,
+    endY: 0.2,
+    endZ: -14,
+  },
+  {
+    id: 'cable_sube',
+    district: 'monserrate',
+    label: 'teleférico: subir (el ruido atrae infectados)',
+    startX: -14,
+    startY: 0,
+    startZ: 39,
+    endX: -14,
+    endY: 12,
+    endZ: -30,
+    cabin: { towers: [[17, 10.5], [-19, 13.9]], seconds: 13 },
+  },
+  {
+    id: 'cable_baja',
+    district: 'monserrate',
+    label: 'teleférico: bajar',
+    startX: -14,
+    startY: 12,
+    startZ: -30,
+    endX: -14,
+    endY: 0,
+    endZ: 39,
+    cabin: { towers: [[-19, 13.9], [17, 10.5]], seconds: 13 },
+  },
 ];
+
+/** Punto del recorrido de una tirolesa o cabina, de 0 a 1. */
+export function ridePoint(z: ZiplineDef, t: number): { x: number; y: number; z: number } {
+  const mix = (a: number, b: number) => a + (b - a) * t;
+  const at = mix(z.startZ, z.endZ);
+  if (!z.cabin) return { x: mix(z.startX, z.endX), y: mix(z.startY, z.endY), z: at };
+  const stops: Array<[number, number]> = [[z.startZ, z.startY], ...z.cabin.towers, [z.endZ, z.endY]];
+  const i = Math.max(1, stops.findIndex(([sz], k) => k > 0 && (at - z.startZ) * (sz - at) >= 0));
+  const [[z0, y0], [z1, y1]] = [stops[i - 1], stops[i]];
+  return { x: mix(z.startX, z.endX), y: y0 + ((y1 - y0) * (at - z0)) / (z1 - z0), z: at };
+}
 
 export function getBossMetaForWave(wave: number): { name: string; hpBase: number; scale: number; tint: 'alpha' | 'verdugo' | 'coloso' } {
   if (wave === 2) return { name: 'Acechador Alfa', hpBase: 260, scale: 1.42, tint: 'alpha' };
@@ -139,10 +259,10 @@ export function computeBleedingTick(bleedingSec: number, dt: number): { nextBlee
 }
 
 export function getWeaponReloadDuration(weapon: WeaponId): number {
-  if (weapon === 'shotgun') return 0.72;
-  if (weapon === 'ballesta') return 0.85;
-  if (weapon === 'bow') return 0.55;
-  if (weapon === 'pistol') return 0.42;
+  if (weapon === 'shotgun') return 1.9;
+  if (weapon === 'ballesta') return 1.6;
+  if (weapon === 'bow') return 0.7;
+  if (weapon === 'pistol') return 1.4;
   return 0;
 }
 
@@ -227,10 +347,18 @@ export const RADIO_MISSION_TEMPLATES: Array<Omit<RadioMissionState, 'progress' |
   {
     id: 'reach_monserrate',
     title: 'Vigía de Monserrate',
-    description: 'Asciende el sendero hasta el Santuario de Monserrate.',
+    description: 'Entra por la ermita del cerro, al fondo del centro, y llega a la cima por las gradas o en teleférico.',
     radioQuote: '«Desde la cumbre se ve todo el cerro. Revisa el santuario por si hay munición.»',
     goal: 1,
     rewardText: '+2 PH · +4 Cartuchos escopeta · +400 pts',
+  },
+  {
+    id: 'reach_lourdes',
+    title: 'La campana de Lourdes',
+    description: 'Cruza a Chapinero por el túnel de la Estación Subterránea y entra a la basílica.',
+    radioQuote: '«Hay un paso en la estación, en la pared occidental. Algo grande golpea las bancas de la iglesia.»',
+    goal: 1,
+    rewardText: '+2 PH · +8 Balas 9mm · +400 pts',
   },
 ];
 
@@ -318,7 +446,62 @@ export const DEFAULT_CHARACTER: CharacterProfile = {
   eyeColor: '#4e331f',
   hairStyle: 'recogido_alto',
   hairColor: '#1f1814',
+  body: 'f',
+  build: 'media',
+  faceShape: 'ovalada',
+  heightCm: 168,
+  outfit: {
+    top: 'camiseta', topColor: '#8a7a62',
+    outer: 'chaqueta', outerColor: '#4b5c49',
+    legs: 'pantalon', legsColor: '#2f3a48',
+    shoes: 'botas', shoesColor: '#3d2a1c',
+    hat: 'ninguno', hatColor: '#7c2f28',
+  },
 };
+
+export const HEIGHT_RANGE = { min: 152, max: 192 };
+
+export const CLOTH_COLORS: Array<{ label: string; hex: string }> = [
+  { label: 'Verde monte', hex: '#4b5c49' },
+  { label: 'Azul índigo', hex: '#2f3a48' },
+  { label: 'Mostaza', hex: '#b08430' },
+  { label: 'Ladrillo', hex: '#7c2f28' },
+  { label: 'Arena', hex: '#8a7a62' },
+  { label: 'Café', hex: '#3d2a1c' },
+  { label: 'Gris ceniza', hex: '#6d6f6c' },
+  { label: 'Negro', hex: '#1d1e1f' },
+];
+
+/** Cada prenda ayuda en una sola cosa, y solo con su versión mejorada: hay que encontrarla y llevarla puesta. */
+export const GARMENTS: Record<GarmentId, { slot: 'top' | 'outer' | 'legs' | 'shoes' | 'hat'; name: string; perk: string }> = {
+  camiseta: { slot: 'top', name: 'Camiseta deportiva', perk: 'recuperas la resistencia un 15 % más rápido' },
+  manga_larga: { slot: 'top', name: 'Camisa gruesa', perk: 'las heridas sangran un 30 % menos de tiempo' },
+  chaqueta: { slot: 'outer', name: 'Chaqueta reforzada', perk: 'recibes un 10 % menos de daño' },
+  chaleco: { slot: 'outer', name: 'Chaleco con bolsillos', perk: 'cabe un 25 % más de la munición que recoges' },
+  pantalon: { slot: 'legs', name: 'Pantalón impermeable', perk: 'las esporas te hacen un 30 % menos de daño' },
+  bermuda: { slot: 'legs', name: 'Bermuda ligera', perk: 'correr gasta un 15 % menos de resistencia' },
+  botas: { slot: 'shoes', name: 'Botas aislantes', perk: 'los cables caídos te hacen casi la mitad de daño' },
+  tenis: { slot: 'shoes', name: 'Tenis silenciosos', perk: 'al correr te oyen desde un tercio menos de distancia' },
+  gorra: { slot: 'hat', name: 'Gorra camuflada', perk: 'tardan un 10 % más en descubrirte' },
+};
+
+export function hasPerk(id: GarmentId, outfit: Outfit, found: readonly GarmentId[]): boolean {
+  return outfit[GARMENTS[id].slot] === id && found.includes(id);
+}
+
+/** Completa perfiles guardados antes de que existieran cuerpo y ropa. */
+export function normalizeCharacter(saved: Partial<CharacterProfile>): CharacterProfile {
+  const sex = saved.sex ?? DEFAULT_CHARACTER.sex;
+  const body = saved.body ?? (sex === 'male' ? 'm' : 'f');
+  const cm = Number(saved.heightCm);
+  return {
+    ...DEFAULT_CHARACTER,
+    ...saved,
+    body,
+    heightCm: Number.isFinite(cm) && cm > 0 ? Math.min(HEIGHT_RANGE.max, Math.max(HEIGHT_RANGE.min, cm)) : body === 'm' ? 176 : 168,
+    outfit: { ...DEFAULT_CHARACTER.outfit, ...saved.outfit },
+  };
+}
 
 export const SKIN_TONES: Array<{ id: string; label: string; hex: string }> = [
   { id: 'porcelana', label: 'Claro cálido', hex: '#e8c4a6' },
@@ -404,10 +587,11 @@ export function createInitialInventory(): Inventory {
     traps: 2,
     barricadeKits: 2,
     turretKits: 1,
-    pistolAmmo: 14,
-    shotgunAmmo: 5,
-    arrows: 6,
-    crossbowBolts: 5,
+    pistolAmmo: 4,
+    shotgunAmmo: 3,
+    arrows: 5,
+    crossbowBolts: 4,
+    mag: { pistol: 10, shotgun: 2, bow: 1, ballesta: 1 },
     meleeLevel: 1,
     weaponDurability: {
       machete: 100,
@@ -431,6 +615,29 @@ export function createInitialShelter(): ShelterState {
     barricadeLevel: 1,
     turretBuilt: false,
     floodlightLevel: 1,
+    gateShut: true,
+  };
+}
+
+/** Hojas cerradas del portón, entre los dos muros del frente. */
+export const GATE_OBSTACLE: BoxObstacle = { id: 'porton', x: 0, z: 12.2, w: 7, d: 0.4, h: 2.9, kind: 'wall' };
+
+/** Lo que cada enemigo le quita al portón por golpe. */
+export const GATE_DAMAGE: Record<EnemyType, number> = { errante: 3, chasqueador: 4, saqueador: 3, bruto: 12, jefe: 18 };
+
+/** Adentro del refugio. El borde de afuera del muro cuenta para quien se para encima. */
+export const inYard = (x: number, z: number, margin = 0) => Math.abs(x) < 11.5 && z > 12.2 - margin && z < 32;
+
+/** Remienda el portón, también si está derribado. */
+export function repairGate(inv: Inventory, shelter: ShelterState): { ok: boolean; inventory: Inventory; shelter: ShelterState; message: string } {
+  if (shelter.integrity >= shelter.maxIntegrity) return { ok: false, inventory: inv, shelter, message: 'El portón está entero' };
+  if (inv.wood < 1 || inv.scrap < 1) return { ok: false, inventory: inv, shelter, message: 'Falta 1 madera y 1 chatarra para reparar el portón' };
+  const integrity = Math.min(shelter.maxIntegrity, shelter.integrity + 35);
+  return {
+    ok: true,
+    inventory: { ...inv, wood: inv.wood - 1, scrap: inv.scrap - 1 },
+    shelter: { ...shelter, integrity },
+    message: `Portón reparado · ${Math.round((integrity / shelter.maxIntegrity) * 100)}%`,
   };
 }
 
@@ -466,7 +673,7 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
   {
     id: 'spore_bomb',
     name: 'Bomba de esporas (x2)',
-    description: 'Libera una nube tóxica [M] que daña y frena enemigos.',
+    description: 'Libera una nube tóxica [I] que daña y frena enemigos.',
     category: 'armas',
     cost: { herbs: 2, alcohol: 1 },
   },
@@ -577,10 +784,32 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
   },
 ];
 
+export type WeaponSlot = keyof Loadout;
+
+/** En el orden de las teclas 1, 2 y 3. */
+export const WEAPON_SLOTS: Array<{ id: WeaponSlot; label: string; weapons: WeaponId[] }> = [
+  { id: 'golpe', label: 'De golpe', weapons: ['machete', 'varilla', 'bat', 'hacha'] },
+  { id: 'corta', label: 'Corta', weapons: ['pistol'] },
+  { id: 'larga', label: 'Larga', weapons: ['shotgun', 'bow', 'ballesta'] },
+];
+
+export const DEFAULT_LOADOUT: Loadout = { golpe: 'machete', corta: 'pistol', larga: 'shotgun' };
+
+/** Pone el arma en su espacio; la que estaba ahí se queda en el refugio. */
+export function equip(loadout: Loadout, w: WeaponId): Loadout {
+  const slot = WEAPON_SLOTS.find((s) => s.weapons.includes(w));
+  return slot ? { ...loadout, [slot.id]: w } : loadout;
+}
+
+/** Las partidas viejas no tienen espacios: se conserva el arma que se llevaba en la mano. */
+export function normalizeLoadout(saved: Partial<Loadout> | undefined, inHand: WeaponId): Loadout {
+  const kept = Object.values(saved ?? {}).reduce<Loadout>((l, w) => equip(l, w), DEFAULT_LOADOUT);
+  return equip(kept, inHand);
+}
+
 export const WEAPON_META: Record<
   WeaponId,
   {
-    key: string;
     name: string;
     role: string;
     damage: number;
@@ -594,7 +823,6 @@ export const WEAPON_META: Record<
   }
 > = {
   machete: {
-    key: '1',
     name: 'Machete',
     role: 'Corte rápido y combo',
     damage: 34,
@@ -607,7 +835,6 @@ export const WEAPON_META: Record<
     isMelee: true,
   },
   varilla: {
-    key: '2',
     name: 'Varilla de obra',
     role: 'Rompe postura y desarma',
     damage: 44,
@@ -620,7 +847,6 @@ export const WEAPON_META: Record<
     isMelee: true,
   },
   bat: {
-    key: '3',
     name: 'Bate con clavos',
     role: 'Golpe pesado y aturde',
     damage: 56,
@@ -633,7 +859,6 @@ export const WEAPON_META: Record<
     isMelee: true,
   },
   hacha: {
-    key: '7',
     name: 'Hacha de bombero',
     role: 'Tajo brutal con sangrado',
     damage: 68,
@@ -646,7 +871,6 @@ export const WEAPON_META: Record<
     isMelee: true,
   },
   pistol: {
-    key: '4',
     name: 'Pistola 9mm',
     role: 'Críticos precisos en cabeza',
     damage: 42,
@@ -659,7 +883,6 @@ export const WEAPON_META: Record<
     isMelee: false,
   },
   shotgun: {
-    key: '5',
     name: 'Escopeta hechiza',
     role: 'Tubo doble de impacto cercano',
     damage: 98,
@@ -672,7 +895,6 @@ export const WEAPON_META: Record<
     isMelee: false,
   },
   bow: {
-    key: '6',
     name: 'Arco artesanal',
     role: 'Sigilo letal a la cabeza',
     damage: 66,
@@ -685,7 +907,6 @@ export const WEAPON_META: Record<
     isMelee: false,
   },
   ballesta: {
-    key: '8',
     name: 'Ballesta táctica',
     role: 'Silencio perforante de élite',
     damage: 92,
@@ -788,7 +1009,7 @@ export function applyCraftRecipe(
       return { ok: true, inventory: nextInv, shelter: nextShelter, message: '2 granadas de humo listas [X].' };
     case 'spore_bomb':
       nextInv.sporeBombs += 2;
-      return { ok: true, inventory: nextInv, shelter: nextShelter, message: '2 bombas de esporas listas [M].' };
+      return { ok: true, inventory: nextInv, shelter: nextShelter, message: '2 bombas de esporas listas [I].' };
     case 'repair_melee':
       nextInv.weaponDurability = { machete: 100, varilla: 100, bat: 100, hacha: 100 };
       return { ok: true, inventory: nextInv, shelter: nextShelter, message: 'Arsenal cuerpo a cuerpo restaurado al 100%.' };
@@ -861,21 +1082,20 @@ export function getMeleeDamage(
 
 export function computeRangedDamage(
   weapon: WeaponId,
-  perpDistToRay: number,
-  isAiming: boolean,
-  enemyType: EnemyType,
-  inv?: Inventory,
+  zone: HitZone,
+  inv: Inventory,
   skills?: SkillId[]
 ): { damage: number; postureDamage: number; isHeadshot: boolean } {
-  const meta = inv ? getEffectiveWeaponStats(weapon, inv) : { ...WEAPON_META[weapon], headshotBonus: 0 };
-  const headThreshold = (enemyType === 'bruto' || enemyType === 'jefe' ? 0.44 : isAiming ? 0.34 : 0.22) + meta.headshotBonus;
-  const isHeadshot = perpDistToRay <= headThreshold;
+  const meta = getEffectiveWeaponStats(weapon, inv);
   const skillMult = skills?.includes('combat_steady') ? 1.22 : 1.0;
-  const baseDmg = (weapon === 'shotgun' ? Math.round(meta.damage * 0.5) : meta.damage) * skillMult;
+  // La escopeta reparte el daño entre 8 perdigones.
+  const share = weapon === 'shotgun' ? 0.25 : 1;
+  const zoneMult = zone === 'head' ? meta.headshotMult : zone === 'legs' ? 0.6 : 1;
+  const postureMult = zone === 'torso' ? 1 : 1.6;
   return {
-    damage: Math.round(isHeadshot ? baseDmg * meta.headshotMult : baseDmg),
-    postureDamage: Math.round(isHeadshot ? meta.postureDamage * 1.6 : meta.postureDamage),
-    isHeadshot,
+    damage: Math.round(meta.damage * share * skillMult * zoneMult),
+    postureDamage: Math.round(meta.postureDamage * share * postureMult),
+    isHeadshot: zone === 'head',
   };
 }
 
@@ -974,6 +1194,18 @@ export function computeDetectionRate(params: {
   return 1.35 * distFactor * crouchMult * coverMult * fogMult * skillMult * ageMult;
 }
 
+export interface VaultTarget {
+  obstacle: BoxObstacle;
+  targetX: number;
+  targetZ: number;
+  /** Punto del borde de arriba más cercano: ahí se apoyan las manos. */
+  edgeX: number;
+  edgeY: number;
+  edgeZ: number;
+  landY: number;
+  isLedgeClimb: boolean;
+}
+
 export function findVaultTarget(
   px: number,
   pz: number,
@@ -981,14 +1213,15 @@ export function findVaultTarget(
   fwdX: number,
   fwdZ: number,
   obstacles: BoxObstacle[]
-): { obstacle: BoxObstacle; targetX: number; targetZ: number; peakY: number; landY: number; isLedgeClimb: boolean } | null {
-  let best: { obstacle: BoxObstacle; targetX: number; targetZ: number; peakY: number; landY: number; isLedgeClimb: boolean; d: number } | null = null;
+): VaultTarget | null {
+  let best: (VaultTarget & { d: number }) | null = null;
+  const roof = ceilingAbove(px, pz, py, 0, obstacles);
   for (const ob of obstacles) {
     if (!ob.vaultable && !ob.climbable && ob.kind !== 'wall') continue;
     const baseY = ob.y ?? 0;
     const topY = baseY + ob.h;
     const maxClimb = ob.kind === 'wall' ? 2.65 : 2.35;
-    if (topY - py > maxClimb || topY - py < 0.35) continue;
+    if (topY - py > maxClimb || topY - py < 0.35 || topY > roof) continue;
 
     const halfW = ob.w / 2;
     const halfD = ob.d / 2;
@@ -1005,19 +1238,21 @@ export function findVaultTarget(
 
     const thinEnough = Math.min(ob.w, ob.d) <= 1.8 && !ob.climbable && ob.kind !== 'wall';
     if (thinEnough) {
-      const targetX = px + fwdX * (Math.min(ob.w, ob.d) + 1.55);
-      const targetZ = pz + fwdZ * (Math.min(ob.w, ob.d) + 1.55);
-      const peakY = topY + 0.58;
+      // Cae pasada la cara de atrás, aunque se haya saltado desde lejos.
+      const exitX = Math.abs(fwdX) > 0.01 ? (ob.x + Math.sign(fwdX) * (halfW + 0.55) - px) / fwdX : Infinity;
+      const exitZ = Math.abs(fwdZ) > 0.01 ? (ob.z + Math.sign(fwdZ) * (halfD + 0.55) - pz) / fwdZ : Infinity;
+      const reach = Math.min(exitX, exitZ, dist + 3.2);
+      const targetX = px + fwdX * reach;
+      const targetZ = pz + fwdZ * reach;
       if (!best || dist < best.d) {
-        best = { obstacle: ob, targetX, targetZ, peakY, landY: baseY, isLedgeClimb: false, d: dist };
+        best = { obstacle: ob, targetX, targetZ, edgeX: closestX, edgeY: topY, edgeZ: closestZ, landY: baseY, isLedgeClimb: false, d: dist };
       }
     } else {
       const targetX = closestX + fwdX * 0.9;
       const targetZ = closestZ + fwdZ * 0.9;
-      const peakY = topY + 0.42;
       const isLedgeClimb = topY - py >= 1.35;
       if (!best || dist < best.d) {
-        best = { obstacle: ob, targetX, targetZ, peakY, landY: topY, isLedgeClimb, d: dist };
+        best = { obstacle: ob, targetX, targetZ, edgeX: closestX, edgeY: topY, edgeZ: closestZ, landY: topY, isLedgeClimb, d: dist };
       }
     }
   }
@@ -1095,6 +1330,21 @@ export function isValidBuildPlacement(
   return true;
 }
 
+/** Altura del techo que hay encima, o Infinity a cielo abierto. */
+export function ceilingAbove(x: number, z: number, y: number, radius: number, obstacles: BoxObstacle[]): number {
+  let low = Infinity;
+  for (const ob of obstacles) {
+    if (!ob.y || ob.y < y + 1 || ob.y >= low) continue;
+    if (Math.abs(x - ob.x) < ob.w / 2 + radius && Math.abs(z - ob.z) < ob.d / 2 + radius) low = ob.y;
+  }
+  return low;
+}
+
+/** Techo sólido de un interior: se camina por encima y no se atraviesa por ningún lado. */
+export function roofObstacle(f: InteriorFloorDef): BoxObstacle | null {
+  return f.ceilingY ? { id: `techo_${f.id}`, x: f.x, z: f.z, w: f.w + 0.8, d: f.d + 0.8, y: f.ceilingY - 0.05, h: 0.42, kind: 'terrace' } : null;
+}
+
 export function resolveCircleAABB(
   px: number,
   pz: number,
@@ -1117,8 +1367,9 @@ export function resolveCircleAABB(
 
     // Allow smooth step-up onto stone terraces up to 0.72m high!
     const stepMargin = ob.kind === 'terrace' ? 0.72 : 0.38;
-    if (withinXZ && py >= topY - stepMargin) {
-      if (topY > floorY) floorY = topY;
+    // Un escalón al alcance no empuja: antes frenaba a medio paso y había que saltarlo.
+    if (py >= topY - stepMargin) {
+      if (withinXZ && topY > floorY) floorY = topY;
       continue;
     }
     if (py >= topY - 0.1 || py + 1.75 <= baseY) continue;
@@ -1220,7 +1471,7 @@ export function getWaveComposition(wave: number): Array<{ type: EnemyType; count
 }
 
 export function getZoneName(x: number, z: number, y = 0): string {
-  if (z <= -49.5 && y >= 5.2) return 'Santuario de Monserrate';
+  if (z <= -49.5 && y >= 5.2) return 'Ermita del cerro';
   if (z <= -30.5 && Math.abs(x) <= 9.5) return 'Sendero a Monserrate';
   if (x >= 25.0 && x <= 39.5 && z >= -12.0 && z <= 6.5) return 'Parque Santander Inundado';
   if (x >= 8.4 && x <= 13.0 && z >= -22.5 && z <= -7.2 && y >= 2.2) return 'Azoteas de la Séptima';

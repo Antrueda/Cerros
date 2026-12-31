@@ -161,6 +161,7 @@ function buildWeaponMeshes(): { weapons: Record<WeaponId, THREE.Group>; modMeshe
   const arrow = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.72, 5), woodMat);
   arrow.rotation.x = Math.PI / 2;
   arrow.position.set(0, 0.02, 0.22);
+  arrow.name = 'flecha';
   const bowStabilizer = new THREE.Group();
   const stabRod = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.014, 0.36, 8), darkMetal);
   stabRod.rotation.x = Math.PI / 2;
@@ -559,8 +560,9 @@ export function buildPlayerCharacter(profile: CharacterProfile, shadowMap?: THRE
     torso.add(pivot);
     return { pivot, forearm };
   };
-  const leftA = makeArm(-1);
-  const rightA = makeArm(1);
+  // El cuerpo mira hacia +Z, así que su lado derecho es -X.
+  const leftA = makeArm(1);
+  const rightA = makeArm(-1);
 
   const weaponMount = new THREE.Group();
   weaponMount.position.set(0, -0.3, 0.055);
@@ -630,6 +632,31 @@ export function buildPlayerCharacter(profile: CharacterProfile, shadowMap?: THRE
   };
 }
 
+/** Carabina corta de Mateo y de los saqueadores; el origen es el puño y el cañón mira a +Z. */
+function buildCarbine(): THREE.Group {
+  const g = new THREE.Group();
+  const wood = new THREE.MeshStandardMaterial({ color: 0x5d4029, roughness: 0.72 });
+  const steel = new THREE.MeshStandardMaterial({ color: 0x2a2f33, metalness: 0.78, roughness: 0.34 });
+  const box = (w: number, h: number, d: number, y: number, z: number, mat: THREE.Material, tilt = 0) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    mesh.position.set(0, y, z);
+    mesh.rotation.x = tilt;
+    mesh.castShadow = true;
+    g.add(mesh);
+  };
+  box(0.036, 0.085, 0.04, -0.035, -0.03, wood, 0.3);
+  box(0.038, 0.06, 0.24, 0.0, -0.17, wood, 0.12);
+  box(0.042, 0.062, 0.2, 0.024, 0.05, steel);
+  box(0.026, 0.09, 0.045, -0.04, 0.085, steel, -0.15);
+  box(0.044, 0.044, 0.2, 0.016, 0.24, wood);
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.012, 0.4, 8), steel);
+  barrel.rotation.x = Math.PI / 2;
+  barrel.position.set(0, 0.034, 0.36);
+  g.add(barrel);
+  box(0.006, 0.022, 0.008, 0.055, 0.54, steel);
+  return g;
+}
+
 export interface EnemyRig {
   root: THREE.Group;
   body: THREE.Group;
@@ -641,7 +668,7 @@ export interface EnemyRig {
   listenBeacon: THREE.Mesh;
   hitMeshes: THREE.Mesh[];
   laserLine?: THREE.Line;
-  rifleMesh?: THREE.Mesh;
+  rifleMesh?: THREE.Object3D;
 }
 
 export function buildEnemyMesh(type: EnemyType, shadowMap?: THREE.Texture): EnemyRig {
@@ -769,7 +796,7 @@ export function buildEnemyMesh(type: EnemyType, shadowMap?: THREE.Texture): Enem
     }
   }
 
-  let rifleMesh: THREE.Mesh | undefined;
+  let rifleMesh: THREE.Object3D | undefined;
   const makeArm = (side: -1 | 1) => {
     const pivot = new THREE.Group();
     pivot.position.set(side * (type === 'bruto' ? 0.41 : 0.29), 1.4, 0);
@@ -781,7 +808,7 @@ export function buildEnemyMesh(type: EnemyType, shadowMap?: THREE.Texture): Enem
     hand.position.y = -0.6;
     pivot.add(upper, lower, hand);
     if (type === 'saqueador' && side === 1) {
-      rifleMesh = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.09, 0.72), new THREE.MeshStandardMaterial({ color: 0x252729, metalness: 0.7, roughness: 0.35 }));
+      rifleMesh = buildCarbine();
       rifleMesh.position.set(0, -0.44, 0.32);
       pivot.add(rifleMesh);
     }
@@ -862,6 +889,7 @@ export interface AllyRig {
   rightArm: THREE.Group;
   leftLeg: THREE.Group;
   rightLeg: THREE.Group;
+  gun: THREE.Group;
   muzzleFlash: THREE.Mesh;
 }
 
@@ -927,26 +955,16 @@ export function buildAllyMesh(shadowMap?: THREE.Texture): AllyRig {
   const leftArm = makeArm(-1);
   const rightArm = makeArm(1);
 
-  const gunGroup = new THREE.Group();
+  const gunGroup = buildCarbine();
   gunGroup.position.set(-0.02, -0.48, 0.2);
   gunGroup.rotation.x = 0.25;
-  const stockMat = new THREE.MeshStandardMaterial({ color: 0x5d4029, roughness: 0.72 });
-  const steelMat = new THREE.MeshStandardMaterial({ color: 0x2a2f33, metalness: 0.78, roughness: 0.34 });
-  const stock = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.072, 0.28), stockMat);
-  stock.position.set(0, -0.012, -0.14);
-  const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.068, 0.22), steelMat);
-  receiver.position.set(0, 0.008, 0.06);
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, 0.34, 8), steelMat);
-  barrel.rotation.x = Math.PI / 2;
-  barrel.position.set(0, 0.014, 0.31);
-  gunGroup.add(stock, receiver, barrel);
   rightArm.add(gunGroup);
 
   const muzzleFlash = new THREE.Mesh(
     new THREE.SphereGeometry(0.095, 8, 8),
     new THREE.MeshBasicMaterial({ color: 0xffd26a })
   );
-  muzzleFlash.position.set(0, 0.014, 0.5);
+  muzzleFlash.position.set(0, 0.03, 0.58);
   muzzleFlash.visible = false;
   gunGroup.add(muzzleFlash);
 
@@ -965,5 +983,5 @@ export function buildAllyMesh(shadowMap?: THREE.Texture): AllyRig {
   const leftLeg = makeLeg(-1);
   const rightLeg = makeLeg(1);
 
-  return { root, body, leftArm, rightArm, leftLeg, rightLeg, muzzleFlash };
+  return { root, body, leftArm, rightArm, leftLeg, rightLeg, gun: gunGroup, muzzleFlash };
 }

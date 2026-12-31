@@ -1,4 +1,4 @@
-export type GameScreen = 'title' | 'creator' | 'playing' | 'paused' | 'crafting' | 'skills' | 'journal' | 'gameover';
+export type GameScreen = 'title' | 'creator' | 'playing' | 'paused' | 'crafting' | 'skills' | 'journal' | 'wardrobe' | 'gameover';
 
 export type DifficultyId = 'explorador' | 'superviviente' | 'realista';
 
@@ -13,6 +13,25 @@ export type HairStyle =
   | 'rizado_volumen'
   | 'rapado_militar';
 
+export type BodyBuild = 'delgada' | 'media' | 'atletica' | 'robusta';
+export type FaceShape = 'ovalada' | 'redonda' | 'cuadrada' | 'alargada' | 'corazon';
+
+export interface Outfit {
+  top: 'camiseta' | 'manga_larga';
+  topColor: string;
+  outer: 'ninguna' | 'chaqueta' | 'chaleco';
+  outerColor: string;
+  legs: 'pantalon' | 'bermuda';
+  legsColor: string;
+  shoes: 'botas' | 'tenis';
+  shoesColor: string;
+  hat: 'ninguno' | 'gorra';
+  hatColor: string;
+}
+
+/** Prendas con una versión mejorada escondida en la ciudad. */
+export type GarmentId = 'camiseta' | 'manga_larga' | 'chaqueta' | 'chaleco' | 'pantalon' | 'bermuda' | 'botas' | 'tenis' | 'gorra';
+
 export interface CharacterProfile {
   name: string;
   sex: CharacterSex;
@@ -22,9 +41,26 @@ export interface CharacterProfile {
   eyeColor: string;
   hairStyle: HairStyle;
   hairColor: string;
+  /** Cuerpo base; por defecto sigue al sexo elegido. */
+  body: 'm' | 'f';
+  build: BodyBuild;
+  faceShape: FaceShape;
+  heightCm: number;
+  outfit: Outfit;
 }
 
 export type WeaponId = 'machete' | 'varilla' | 'bat' | 'hacha' | 'pistol' | 'shotgun' | 'bow' | 'ballesta';
+
+export type RangedWeaponId = 'pistol' | 'shotgun' | 'bow' | 'ballesta';
+
+/** Lo que se carga encima: un arma por espacio. El resto espera en el refugio. */
+export interface Loadout {
+  golpe: MeleeWeaponId;
+  corta: 'pistol';
+  larga: Exclude<RangedWeaponId, 'pistol'>;
+}
+
+export type HitZone = 'head' | 'torso' | 'legs';
 
 export type ResourceId = 'scrap' | 'wood' | 'cloth' | 'alcohol' | 'gunpowder' | 'herbs';
 
@@ -96,6 +132,8 @@ export interface Inventory {
   shotgunAmmo: number;
   arrows: number;
   crossbowBolts: number;
+  /** Munición cargada; los campos de arriba son la reserva. */
+  mag: Record<RangedWeaponId, number>;
   meleeLevel: number;
   weaponDurability: Record<MeleeWeaponId, number>;
   weaponMods: WeaponModState;
@@ -145,6 +183,8 @@ export interface ShelterState {
   barricadeLevel: number;
   turretBuilt: boolean;
   floodlightLevel: number;
+  /** El portón está cerrado; con integridad 0 queda derribado y no tapa nada. */
+  gateShut: boolean;
 }
 
 export interface AgeModifiers {
@@ -210,6 +250,9 @@ export interface HudSnapshot {
   timeOfDayLabel: string;
   timeOfDayPhase: TimeOfDayPhase;
   weapon: WeaponId;
+  loadout: Loadout;
+  /** Solo se cambian armas junto al banco del refugio. */
+  atArmory: boolean;
   meleeComboStep: number;
   meleeLevel: number;
   activeMeleeDurability: number;
@@ -225,9 +268,16 @@ export interface HudSnapshot {
   bleeding: number;
   grabState: { enemyName: string; progress: number; timeLeft: number } | null;
   isReloading: boolean;
+  /** Separación de la mira en píxeles. */
+  reticleGap: number;
+  aimBlocked: boolean;
+  needsMouseLock: boolean;
+  mouseSensitivity: number;
   onZipline: boolean;
   inFloodedPark: boolean;
   foundNotes: string[];
+  /** Prendas mejoradas ya encontradas. */
+  foundGarments: GarmentId[];
   dynamicEvent: DynamicEventState | null;
   inventory: Inventory;
   shelter: ShelterState;
@@ -242,6 +292,10 @@ export interface HudSnapshot {
   bestWave: number;
   victory: boolean;
   zoneName: string;
+  /** El refugio está en este barrio: aquí corre el reloj de la horda. */
+  hasShelter: boolean;
+  mapZ: number;
+  passagesMinimap: Array<{ x: number; z: number }>;
   contextPrompt: string | null;
   statusBanner: string | null;
   damageFlash: number;
@@ -258,7 +312,11 @@ export interface HudSnapshot {
   cameraHint: string;
 }
 
+export type DistrictId = 'centro' | 'chapinero' | 'monserrate';
+
 export interface StoryNoteDef {
+  /** Sin barrio: el centro. */
+  district?: DistrictId;
   id: string;
   title: string;
   author: string;
@@ -271,6 +329,7 @@ export interface StoryNoteDef {
 }
 
 export interface ZiplineDef {
+  district?: DistrictId;
   id: string;
   label: string;
   startX: number;
@@ -279,6 +338,8 @@ export interface ZiplineDef {
   endX: number;
   endY: number;
   endZ: number;
+  /** Cabina de teleférico: por dónde la sostienen las torres, como [z, altura del piso]. */
+  cabin?: { towers: Array<[number, number]>; seconds: number };
 }
 
 export interface DynamicEventState {
@@ -300,12 +361,16 @@ export interface SaveGameSnapshot {
   inventory: Inventory;
   shelter: ShelterState;
   weapon: WeaponId;
+  /** Falta en partidas guardadas antes de los tres espacios. */
+  loadout?: Loadout;
   skillPoints: number;
   unlockedSkills: SkillId[];
   foundNotes: string[];
   radioMissionIndex: number;
   radioMissionsDone: number;
   collectedLootIds: string[];
+  /** Falta en partidas guardadas cuando solo existía el centro. */
+  district?: DistrictId;
   playerX: number;
   playerZ: number;
   playerY: number;
@@ -329,6 +394,7 @@ export interface BoxObstacle {
     | 'building'
     | 'shelter_gate'
     | 'workbench'
+    | 'wardrobe'
     | 'barricade'
     | 'terrace'
     | 'pillar';

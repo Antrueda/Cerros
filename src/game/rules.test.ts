@@ -83,9 +83,9 @@ test('melee posture and crit scale with varilla and staggered targets', () => {
 test('headshot crit, disarm, laser mod, and execution eligibility work', () => {
   const inv = createInitialInventory();
   const laserInv = { ...inv, weaponMods: { ...inv.weaponMods, pistolLaser: true } };
-  const head = computeRangedDamage('pistol', 0.15, true, 'errante', inv);
-  const body = computeRangedDamage('pistol', 0.65, true, 'errante', inv);
-  const headLaser = computeRangedDamage('pistol', 0.42, true, 'errante', laserInv);
+  const head = computeRangedDamage('pistol', 'head', inv);
+  const body = computeRangedDamage('pistol', 'torso', inv);
+  const headLaser = computeRangedDamage('pistol', 'head', laserInv);
   assert.equal(head.isHeadshot, true);
   assert.equal(body.isHeadshot, false);
   assert.equal(headLaser.isHeadshot, true);
@@ -161,7 +161,7 @@ test('wave escalation and new Bogotá landmark zones match', () => {
   assert.equal(getZoneName(19, -3), 'Taller El Dorado');
   assert.equal(getZoneName(-19, -20), 'Estación Subterránea');
   assert.equal(getZoneName(0, -35, 1.3), 'Sendero a Monserrate');
-  assert.equal(getZoneName(0, -55, 6.4), 'Santuario de Monserrate');
+  assert.equal(getZoneName(0, -55, 6.4), 'Ermita del cerro');
   const w5 = getWaveComposition(5);
   assert.equal(w5.some((e) => e.type === 'jefe'), true);
 });
@@ -239,7 +239,7 @@ test('hacha, ballesta, spore bomb crafting, Bogotá notes, ziplines, and new zon
   assert.equal(boltCraft.ok, true);
   assert.ok(boltCraft.inventory.crossbowBolts > inv.crossbowBolts);
 
-  assert.equal(STORY_NOTES.length, 5);
+  assert.equal(STORY_NOTES.length, 11);
   assert.ok(ZIPLINES.length >= 1 && ZIPLINES[0].startY > ZIPLINES[0].endY);
   assert.equal(getZoneName(31, -1, 0), 'Parque Santander Inundado');
   assert.equal(getZoneName(10.6, -15, 2.8), 'Azoteas de la Séptima');

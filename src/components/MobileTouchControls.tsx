@@ -133,7 +133,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
           className="h-12 w-12 rounded-full bg-[#1b201c]/88 border border-white/25 text-[#f2ece0] flex flex-col items-center justify-center text-[9px] font-semibold active:scale-95"
         >
           <Wrench className="w-4 h-4 text-[#9ec5f5]" />
-          <span>Rep.</span>
+          <span>Rep/Rec</span>
         </button>
         <button
           type="button"

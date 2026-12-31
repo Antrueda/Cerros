@@ -165,7 +165,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
       {/* Bottom clean borderless control hint */}
       <div className="text-xs text-[#cfc8b9] hud-text-shadow tracking-wide">
-        WASD Mover · Espacio Parkour/Escapar · 1-8 Armas · E Tirolesa/Notas/Usar · J Diario · O Habilidades · I Esporas · X Humo · Y Botella · H Vendaje/Sangrado
+        WASD Mover · Espacio Parkour/Escapar · 1-3 Armas · E Tirolesa/Notas/Usar · J Diario · O Habilidades · I Esporas · X Humo · Y Botella · H Vendaje/Sangrado
       </div>
     </div>
   );

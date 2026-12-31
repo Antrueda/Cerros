@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { CharacterCreator } from './components/CharacterCreator';
+import { CharacterCreator, WardrobePanel } from './components/CharacterCreator';
 import { CraftingPanel } from './components/CraftingPanel';
 import { JournalModal } from './components/JournalModal';
 import { MobileTouchControls } from './components/MobileTouchControls';
@@ -13,6 +13,8 @@ import {
   createInitialShelter,
   createRadioMission,
   DEFAULT_CHARACTER,
+  normalizeCharacter,
+  DEFAULT_LOADOUT,
 } from './game/rules';
 import type { CharacterProfile, HudSnapshot } from './game/types';
 
@@ -22,8 +24,7 @@ function loadSavedCharacter(): CharacterProfile {
   try {
     const raw = localStorage.getItem(STORAGE_CHAR_KEY);
     if (!raw) return { ...DEFAULT_CHARACTER };
-    const parsed = JSON.parse(raw);
-    return { ...DEFAULT_CHARACTER, ...parsed };
+    return normalizeCharacter(JSON.parse(raw));
   } catch {
     return { ...DEFAULT_CHARACTER };
   }
@@ -63,6 +64,8 @@ const INITIAL_HUD: HudSnapshot = {
   timeOfDayLabel: 'Atardecer ceniza',
   timeOfDayPhase: 'atardecer',
   weapon: 'machete',
+  loadout: DEFAULT_LOADOUT,
+  atArmory: false,
   meleeComboStep: 0,
   meleeLevel: 1,
   activeMeleeDurability: 100,
@@ -84,9 +87,14 @@ const INITIAL_HUD: HudSnapshot = {
   bleeding: 0,
   grabState: null,
   isReloading: false,
+  reticleGap: 8,
+  aimBlocked: false,
+  needsMouseLock: false,
+  mouseSensitivity: 1,
   onZipline: false,
   inFloodedPark: false,
   foundNotes: [],
+  foundGarments: [],
   dynamicEvent: null,
   inventory: createInitialInventory(),
   shelter: createInitialShelter(),
@@ -101,6 +109,9 @@ const INITIAL_HUD: HudSnapshot = {
   bestWave: 1,
   victory: false,
   zoneName: 'El Refugio · La Loma',
+  hasShelter: true,
+  mapZ: 0,
+  passagesMinimap: [],
   contextPrompt: null,
   statusBanner: null,
   damageFlash: 0,
@@ -177,6 +188,7 @@ export default function App() {
           onChange={handleProfileChange}
           onConfirm={() => engineRef.current?.startGame()}
           onBack={() => engineRef.current?.setScreen('title')}
+          onFocusFace={(close) => engineRef.current?.setCreatorCloseUp(close)}
         />
       )}
 
@@ -225,6 +237,7 @@ export default function App() {
       {hud.screen === 'crafting' && (
         <CraftingPanel
           hud={hud}
+          onEquip={(w) => engineRef.current?.equipWeapon(w)}
           onCraft={(id) => engineRef.current?.craft(id) ?? ''}
           onClose={() => engineRef.current?.setScreen('playing')}
         />
@@ -246,11 +259,21 @@ export default function App() {
         />
       )}
 
+      {hud.screen === 'wardrobe' && (
+        <WardrobePanel
+          profile={profile}
+          found={hud.foundGarments}
+          onChange={handleProfileChange}
+          onClose={() => engineRef.current?.setScreen('playing')}
+        />
+      )}
+
       {(hud.screen === 'paused' || hud.screen === 'gameover') && (
         <StatusModal
           hud={hud}
           mode={hud.screen}
           onResume={() => engineRef.current?.setScreen('playing')}
+          onSensitivityChange={(v) => engineRef.current?.setMouseSensitivity(v)}
           onRestart={() => engineRef.current?.startGame()}
           onOpenCreator={() => engineRef.current?.setScreen('creator')}
           onTitle={() => engineRef.current?.setScreen('title')}

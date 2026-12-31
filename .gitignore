@@ -6,3 +6,9 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Paquetes originales: lo que usa el juego ya va aligerado en public/models
+*[[]Standard[]]/
+Vehiculos/
+Armas/
+dist-prod/

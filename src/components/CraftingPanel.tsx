@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
-import { canAffordRecipe, CRAFTING_RECIPES } from '../game/rules';
-import type { HudSnapshot, RecipeId, ResourceId } from '../game/types';
+import { canAffordRecipe, CRAFTING_RECIPES, WEAPON_META, WEAPON_SLOTS } from '../game/rules';
+import type { HudSnapshot, RecipeId, ResourceId, WeaponId } from '../game/types';
 
 interface CraftingPanelProps {
   hud: HudSnapshot;
+  onEquip: (w: WeaponId) => void;
   onCraft: (id: RecipeId) => string;
   onClose: () => void;
 }
@@ -18,7 +19,7 @@ const RESOURCE_LABELS: Record<ResourceId, string> = {
   herbs: 'Hierbas',
 };
 
-export const CraftingPanel: React.FC<CraftingPanelProps> = ({ hud, onCraft, onClose }) => {
+export const CraftingPanel: React.FC<CraftingPanelProps> = ({ hud, onEquip, onCraft, onClose }) => {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [tab, setTab] = useState<'all' | 'supervivencia' | 'armas' | 'accesorios' | 'refugio'>('all');
 
@@ -54,6 +55,46 @@ export const CraftingPanel: React.FC<CraftingPanelProps> = ({ hud, onCraft, onCl
               <span className="font-mono-num font-bold text-[#f0c05e]">{hud.inventory[rk]}</span>
             </div>
           ))}
+        </div>
+
+        {/* Lo que se lleva encima */}
+        <div className="px-6 py-3 border-b border-white/10">
+          <p className="text-xs text-[#b8b1a2] mb-2">
+            {hud.atArmory
+              ? 'Elige qué llevas en cada espacio. Lo demás queda guardado aquí.'
+              : 'Llevas un arma por espacio. Para cambiarlas, vuelve al banco del refugio.'}
+          </p>
+          <div className="grid sm:grid-cols-3 gap-3">
+            {WEAPON_SLOTS.map((slot) => (
+              <div key={slot.id} role="group" aria-label={`Arma ${slot.label.toLowerCase()}`}>
+                <span className="block text-[11px] text-[#c7bfb0] mb-1 font-medium">{slot.label}</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {slot.weapons.map((w) => {
+                    const on = hud.loadout[slot.id] === w;
+                    return (
+                      <button
+                        key={w}
+                        type="button"
+                        aria-pressed={on}
+                        disabled={!hud.atArmory && !on}
+                        title={WEAPON_META[w].role}
+                        onClick={() => onEquip(w)}
+                        className={`py-1.5 px-2 rounded text-xs font-medium whitespace-nowrap ${
+                          on
+                            ? 'bg-[#d99f38] text-[#141512]'
+                            : hud.atArmory
+                              ? 'bg-[#1c1f1c] text-[#dcd5c6] hover:bg-[#2a2e29] cursor-pointer'
+                              : 'bg-[#1c1f1c] text-[#7c786e] cursor-not-allowed'
+                        }`}
+                      >
+                        {WEAPON_META[w].name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
 
         {/* Filter tabs */}

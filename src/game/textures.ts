@@ -150,7 +150,7 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   const cobbleMap = new THREE.CanvasTexture(cobbleCanvas);
   cobbleMap.colorSpace = THREE.SRGBColorSpace;
   cobbleMap.wrapS = cobbleMap.wrapT = THREE.RepeatWrapping;
-  cobbleMap.repeat.set(5, 5);
+  cobbleMap.repeat.set(9, 9);
   cobbleMap.anisotropy = maxAnisotropy;
 
   // 4. Wood planks for crates/workbench/barricades

@@ -1,0 +1,406 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { BoxObstacle } from './types';
+import { groundAt, type BuildingStyle as Style, type District, type DistrictLook } from './districts';
+
+type Pieces = Map<string, THREE.Mesh[]>;
+
+export interface CityVisual {
+  group: THREE.Group;
+  /** Segundos: mueve hojas y pasto. */
+  wind: { value: number };
+  asphalt: THREE.MeshStandardMaterial;
+  /** Manchas y raspones para la pintura de buses y taxis. */
+  grime: THREE.Texture;
+  dispose(): void;
+}
+
+/** Junta por material y por manzana: pocas llamadas de dibujo, y lo que queda a la espalda no se dibuja. */
+class Batch {
+  private parts = new Map<string, { mat: THREE.MeshStandardMaterial; pos: number[]; nor: number[]; uv: number[]; col: number[]; idx: number[] }>();
+  constructor(private pieces: Pieces) {}
+
+  private slot(mat: THREE.MeshStandardMaterial, m: THREE.Matrix4) {
+    const key = `${mat.name}_${Math.round(m.elements[12] / 32)}_${Math.round(m.elements[14] / 32)}`;
+    let p = this.parts.get(key);
+    if (!p) this.parts.set(key, (p = { mat, pos: [], nor: [], uv: [], col: [], idx: [] }));
+    return p;
+  }
+
+  private push(geo: THREE.BufferGeometry, mat: THREE.MeshStandardMaterial, m: THREE.Matrix4, tint: THREE.Color) {
+    const s = this.slot(mat, m);
+    const base = s.pos.length / 3;
+    const nm = _n3.getNormalMatrix(m);
+    const { position, normal, uv } = geo.attributes;
+    for (let i = 0; i < position.count; i++) {
+      _v.fromBufferAttribute(position, i).applyMatrix4(m);
+      s.pos.push(_v.x, _v.y, _v.z);
+      _v.fromBufferAttribute(normal, i).applyMatrix3(nm).normalize();
+      s.nor.push(_v.x, _v.y, _v.z);
+      s.uv.push(uv.getX(i), uv.getY(i));
+      s.col.push(tint.r, tint.g, tint.b);
+    }
+    const idx = geo.index!;
+    for (let i = 0; i < idx.count; i++) s.idx.push(base + idx.getX(i));
+  }
+
+  add(name: string, m: THREE.Matrix4, tint = WHITE, only?: string) {
+    for (const mesh of this.pieces.get(name)!) {
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      // El color de la fachada solo pinta el ladrillo; molduras y metal conservan el suyo.
+      this.push(mesh.geometry, mat, m, !only || mat.name === only ? tint : WHITE);
+    }
+  }
+
+  /** Caja con la textura a escala real, sin estirarse. */
+  box(matName: string, x: number, y: number, z: number, w: number, h: number, d: number, tint = WHITE, metres = 3) {
+    const geo = new THREE.BoxGeometry(w, h, d);
+    const { position, normal, uv } = geo.attributes;
+    for (let i = 0; i < position.count; i++) {
+      const px = position.getX(i) + x;
+      const py = position.getY(i) + y;
+      const pz = position.getZ(i) + z;
+      if (Math.abs(normal.getY(i)) > 0.5) uv.setXY(i, px / metres, pz / metres);
+      else if (Math.abs(normal.getX(i)) > 0.5) uv.setXY(i, pz / metres, py / metres);
+      else uv.setXY(i, px / metres, py / metres);
+    }
+    this.push(geo, this.material(matName), _m.makeTranslation(x, y, z), tint);
+    geo.dispose();
+  }
+
+  material(name: string): THREE.MeshStandardMaterial {
+    for (const list of this.pieces.values()) for (const m of list) if ((m.material as THREE.Material).name === name) return m.material as THREE.MeshStandardMaterial;
+    throw new Error(`Falta el material ${name} en ciudad.glb`);
+  }
+
+  build(group: THREE.Group) {
+    for (const p of this.parts.values()) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(p.pos, 3));
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(p.nor, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(p.uv, 2));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(p.col, 3));
+      geo.setIndex(p.idx);
+      p.mat.vertexColors = true;
+      const mesh = new THREE.Mesh(geo, p.mat);
+      mesh.name = `ciudad_${p.mat.name}`;
+      mesh.castShadow = SOLID.has(p.mat.name);
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    }
+  }
+}
+
+const EARTH = new THREE.Color(0.5, 0.4, 0.3);
+const MOSS = new THREE.Color(0.42, 0.45, 0.26);
+const PINE = new THREE.Color(0.62, 0.72, 0.55);
+const OXIDE = new THREE.Color(1.7, 0.95, 0.6);
+const WHITE = new THREE.Color(1, 1, 1);
+/** Hacen sombra los cuerpos; las molduras y ventanas van pegadas a ellos y duplicarían el costo. */
+const SOLID = new Set(['ladrillo', 'concreto', 'corteza', 'hojas', 'pino', 'roca']);
+const _v = new THREE.Vector3();
+const _m = new THREE.Matrix4();
+const _q = new THREE.Quaternion();
+const _n3 = new THREE.Matrix3();
+const UP = new THREE.Vector3(0, 1, 0);
+
+const place = (x: number, y: number, z: number, yaw: number, sx = 1, sy = 1, sz = 1) =>
+  new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), _q.setFromAxisAngle(UP, yaw), new THREE.Vector3(sx, sy, sz));
+
+/** Azar repetible: la ciudad es la misma en cada partida. */
+export function seeded(seed: number) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Pinta el ladrillo hacia un color sin borrar su dibujo. */
+function paint(color: string | undefined, amount = 0.6): THREE.Color {
+  const c = new THREE.Color(color ?? '#8a5a48');
+  return new THREE.Color(1, 1, 1).lerp(new THREE.Color(c.r / 0.155, c.g / 0.08, c.b / 0.06), amount);
+}
+
+/** Cuántas piezas de 2 m y cuántos pisos de 3 m (más 1 m de cornisa) caben con el menor estiramiento. */
+export function facadeGrid(length: number, height: number) {
+  const cols = Math.max(1, Math.round(length / 2));
+  const floors = Math.max(1, Math.round((height - 1) / 3));
+  return { cols, floors, sx: length / (cols * 2), sy: height / (floors * 3 + 1) };
+}
+
+const FACES = [
+  { yaw: 0, nx: 0, nz: 1 },
+  { yaw: Math.PI / 2, nx: 1, nz: 0 },
+  { yaw: Math.PI, nx: 0, nz: -1 },
+  { yaw: -Math.PI / 2, nx: -1, nz: 0 },
+];
+
+interface FacadeOptions { style: Style; tint: THREE.Color; windows: boolean; door: boolean; rnd: () => number }
+
+function facade(b: Batch, ob: { x: number; z: number; w: number; d: number; h: number; y?: number }, face: (typeof FACES)[number], o: FacadeOptions) {
+  const length = face.nx ? ob.d : ob.w;
+  const { cols, floors, sx, sy } = facadeGrid(length, ob.h);
+  const cx = ob.x + (face.nx * ob.w) / 2;
+  const cz = ob.z + (face.nz * ob.d) / 2;
+  const right = { x: Math.cos(face.yaw), z: -Math.sin(face.yaw) };
+  const put = (name: string, col: number, span: number, y: number) => {
+    const s = (col + span / 2 - cols / 2) * 2 * sx;
+    b.add(name, place(cx + right.x * s, (ob.y ?? 0) + y * sy, cz + right.z * s, face.yaw, sx, sy, 1), o.tint, 'ladrillo');
+  };
+  const doorCol = o.door ? Math.floor(cols / 2) : -1;
+  for (let f = 0; f < floors; f++) {
+    for (let c = 0; c < cols; c++) {
+      const y = f * 3;
+      const open = o.windows && (cols < 3 || (c + f) % 2 === 0 || o.style !== 'colonial');
+      if (f === 0 && c === doorCol) {
+        put(o.style === 'industrial' ? 'Metal_FirstFloor_Wall' : 'Brick_Plain_3', c, 1, y);
+        put('DoorFrame_Wooden', c, 1, y);
+        const s = (c + 0.5 - cols / 2) * 2 * sx + 0.62 * sx;
+        b.add('Door_1', place(cx + right.x * s, 0, cz + right.z * s, face.yaw, 1.24 * sx, sy, 0.6), OXIDE);
+      } else if (o.style === 'comercial') {
+        put(f === 0 ? (open ? 'Trim_FirstFloor_Window_001' : 'Trim_FirstFloor_Wall') : open ? 'Trim_Window' : 'Trim_Plain_3', c, 1, y);
+      } else if (o.style === 'industrial') {
+        if (f === 0) put(open && o.rnd() < 0.7 ? 'Metal_FirstFloor_Window' : 'Metal_FirstFloor_Wall', c, 1, y);
+        else if (open && c + 1 < cols) { put('Metal_Window', c, 2, y); c++; }
+        else put('Brick_Plain_3', c, 1, y);
+      } else {
+        put(open ? 'Brick_Window_Trim_Single' : 'Brick_Plain_3', c, 1, y);
+      }
+      if (open && f > 0 && o.rnd() < 0.16) {
+        const s = (c + 0.5 - cols / 2) * 2 * sx;
+        b.add('Prop_ACUnit', place(cx + right.x * s + face.nx * 0.05, (ob.y ?? 0) + (y + 0.25) * sy, cz + right.z * s + face.nz * 0.05, face.yaw));
+      }
+    }
+  }
+  const cornice = o.style === 'comercial' ? 'Cornice_Trim_Center' : o.style === 'industrial' ? 'Cornice_Metal_Center' : 'Cornice_Brick_Center';
+  for (let c = 0; c < cols; c++) put(cornice, c, 1, floors * 3);
+}
+
+function building(b: Batch, ob: { x: number; z: number; w: number; d: number; h: number; color?: string }, style: Style, faces: number[], door: number, rnd: () => number) {
+  const tint = paint(ob.color);
+  // Relleno oscuro detrás de las ventanas y azotea hundida tras la cornisa.
+  b.box('concreto', ob.x, (ob.h - 0.5) / 2, ob.z, ob.w - 0.5, ob.h - 0.5, ob.d - 0.5, new THREE.Color(0.35, 0.34, 0.33));
+  // En el borde del mapa, los costados y la espalda son muro liso.
+  if (faces.length === 1) {
+    // Medio metro atrás de la fachada, para no tapar los vidrios.
+    const { nx, nz } = FACES[faces[0]];
+    b.box('ladrillo', ob.x - nx * 0.25, ob.h / 2 - 0.2, ob.z - nz * 0.25, ob.w - 0.02 - Math.abs(nx) * 0.5, ob.h - 0.4, ob.d - 0.02 - Math.abs(nz) * 0.5, tint, 2);
+  }
+  for (const i of faces) facade(b, ob, FACES[i], { style, tint, windows: true, door: i === door, rnd });
+}
+
+function walls(b: Batch, ob: BoxObstacle) {
+  const y = ob.y ?? 0;
+  if (ob.id.startsWith('tronco_')) return;
+  if (ob.id.startsWith('cerro_')) {
+    b.box('concreto', ob.x, ob.h / 2 - 0.15, ob.z, ob.w, ob.h - 0.3, ob.d, EARTH, 4);
+    b.box('concreto', ob.x, ob.h - 0.15, ob.z, ob.w + 0.3, 0.3, ob.d + 0.3, MOSS, 5);
+    return;
+  }
+  if (ob.kind === 'terrace') {
+    b.box('concreto', ob.x, y + ob.h / 2, ob.z, ob.w, ob.h, ob.d, new THREE.Color(0.45, 0.44, 0.4));
+    b.box('concreto', ob.x, y + ob.h - 0.06, ob.z, ob.w + 0.12, 0.14, ob.d + 0.12, new THREE.Color(0.68, 0.65, 0.58));
+    return;
+  }
+  if (ob.kind === 'barrier') {
+    // Perfil de separador vial: base ancha y cuerpo más angosto.
+    const alongX = ob.w > ob.d;
+    const slim = (v: number, k: number, thin: boolean) => (thin ? v * k : v);
+    b.box('concreto', ob.x, y + 0.14, ob.z, ob.w, 0.28, ob.d, new THREE.Color(0.5, 0.48, 0.45));
+    b.box('concreto', ob.x, y + 0.6, ob.z, slim(ob.w, 0.72, !alongX), 0.72, slim(ob.d, 0.72, alongX), new THREE.Color(0.62, 0.6, 0.56));
+    b.box('concreto', ob.x, y + ob.h - 0.09, ob.z, slim(ob.w, 0.8, !alongX), 0.18, slim(ob.d, 0.8, alongX), new THREE.Color(1.15, 0.66, 0.14));
+    return;
+  }
+  const shop = /^(farm|tall|lib|pas)_/.test(ob.id);
+  if (ob.id.startsWith('tun_') || ob.kind === 'pillar' || ob.id === 'mons_chapel') {
+    b.box('concreto', ob.x, y + ob.h / 2, ob.z, ob.w, ob.h, ob.d, ob.id === 'mons_chapel' || ob.id.startsWith('sant_') ? new THREE.Color(1.9, 1.8, 1.6) : new THREE.Color(0.45, 0.47, 0.46));
+    return;
+  }
+  b.box('ladrillo', ob.x, y + ob.h / 2, ob.z, ob.w, ob.h, ob.d, paint(ob.color, shop || ob.id.startsWith('bas_') ? 0.75 : 0.35), 2);
+  if (!shop) {
+    b.box('concreto', ob.x, y + ob.h + 0.02, ob.z, ob.w + 0.16, 0.18, ob.d + 0.16);
+    b.box('concreto', ob.x, y + 0.2, ob.z, ob.w + 0.1, 0.4, ob.d + 0.1, new THREE.Color(0.7, 0.68, 0.64));
+  }
+  if (/_front_/.test(ob.id)) {
+    // Vitrina del local hacia la calle.
+    const out = ob.id.startsWith('tall_') ? 3 : 1;
+    const f = FACES[out];
+    const { sx, sy } = facadeGrid(ob.d, ob.h);
+    const cols = Math.max(1, Math.round(ob.d / 2));
+    for (let c = 0; c < cols; c++) {
+      const z = ob.z + (c + 0.5 - cols / 2) * 2 * sx;
+      b.add('Trim_FirstFloor_Wall', place(ob.x + f.nx * (ob.w / 2 + 0.01), 0, z, f.yaw, sx, sy, 1));
+      b.add('Cornice_Trim_Center', place(ob.x + f.nx * (ob.w / 2 + 0.01), 3 * sy, z, f.yaw, sx, sy, 1));
+    }
+  }
+}
+
+/** Lejos de obstáculos, interiores y agua. */
+function freeSpot(d: District, x: number, z: number, margin: number) {
+  for (const ob of d.obstacles) if (Math.abs(x - ob.x) < ob.w / 2 + margin && Math.abs(z - ob.z) < ob.d / 2 + margin) return false;
+  for (const f of d.interiors) if (Math.abs(x - f.x) < f.w / 2 + 0.6 && Math.abs(z - f.z) < f.d / 2 + 0.6) return false;
+  const p = d.water;
+  return !(p && x > p.minX && x < p.maxX && z > p.minZ && z < p.maxZ);
+}
+
+function plants(b: Batch, district: District, rnd: () => number) {
+  if (district.look.pines) hillside(b, district, rnd);
+  else for (const [i, [x, z, s]] of district.look.trees.entries()) b.add(i % 2 ? 'CommonTree_3' : 'CommonTree_5', place(x, 0, z, rnd() * 6.28, s * 0.95, s * (i % 2 ? 0.8 : 1), s * 0.95), OLIVE, 'hojas');
+  // La maleza crece donde nadie pisa: al pie de muros, barreras y edificios.
+  for (const ob of district.obstacles) {
+    if ((ob.y ?? 0) > 0 || ob.id.startsWith('grada_') || /bus|taxi|workbench|wardrobe/.test(ob.kind) || /^(farm_counter|tall_bench|tun_pil|lib_shelf|pas_|bas_)/.test(ob.id)) continue;
+    const per = 2 * (ob.w + ob.d);
+    const count = Math.min(14, Math.round(per * 0.32));
+    for (let i = 0; i < count; i++) {
+      const side = FACES[Math.floor(rnd() * 4)];
+      const along = rnd() - 0.5;
+      const off = 0.1 + rnd() * 0.45;
+      const x = ob.x + side.nx * (ob.w / 2 + off) + (side.nx ? 0 : along * ob.w);
+      const z = ob.z + side.nz * (ob.d / 2 + off) + (side.nz ? 0 : along * ob.d);
+      if (!freeSpot(district, x, z, 0.02) || Math.hypot(x, z - 10.6) < 3 || district.passages.some((p) => Math.hypot(x - p.x, z - p.z) < 2.4)) continue;
+      const k = rnd();
+      const s = 0.7 + rnd() * 0.6;
+      if (k < 0.72) b.add('Grass_Common_Tall', place(x, 0, z, rnd() * 6.28, s * 0.6, s * 0.27, s * 0.6), DRY, 'pasto');
+      else if (k < 0.86) b.add('Fern_1', place(x, 0, z, rnd() * 6.28, s * 0.13, s * 0.22, s * 0.13), OLIVE, 'planta');
+      else if (k < 0.94) b.add('Plant_1_Big', place(x, 0, z, rnd() * 6.28, s * 0.25, s * 0.25, s * 0.25), OLIVE, 'planta');
+      else if (freeSpot(district, x, z, 0.35)) b.add('Bush_Common', place(x, 0, z, rnd() * 6.28, s * 0.7, s * 0.7, s * 0.7), OLIVE, 'hojas');
+    }
+  }
+}
+
+/** Pinos, rocas al pie de los riscos y maleza regada por las terrazas. */
+function hillside(b: Batch, d: District, rnd: () => number) {
+  for (const [i, [x, z, s]] of d.look.trees.entries()) b.add(['Pine_5', 'Pine_1', 'Pine_5', 'Pine_4'][i % 4], place(x, groundAt(d, x, z), z, rnd() * 6.28, s, s, s), PINE, 'pino');
+  const things = d.obstacles.filter((ob) => !ob.id.startsWith('cerro_'));
+  const free = (x: number, z: number, m: number) =>
+    things.every((ob) => Math.abs(x - ob.x) > ob.w / 2 + m || Math.abs(z - ob.z) > ob.d / 2 + m) &&
+    d.interiors.every((f) => Math.abs(x - f.x) > f.w / 2 + m || Math.abs(z - f.z) > f.d / 2 + m) &&
+    d.passages.every((p) => Math.hypot(x - p.x, z - p.z) > 2.2 + m);
+  for (const ob of d.obstacles) {
+    if (!ob.id.startsWith('cerro_')) continue;
+    for (const f of FACES) {
+      const length = f.nx ? ob.d : ob.w;
+      for (let s = -length / 2 + 1; s < length / 2; s += 1.7 + rnd() * 1.6) {
+        const x = ob.x + (f.nx ? f.nx * (ob.w / 2) : s);
+        const z = ob.z + (f.nz ? f.nz * (ob.d / 2) : s);
+        const y = groundAt(d, x + f.nx * 0.5, z + f.nz * 0.5);
+        // Solo la cara que queda a la vista: hacia adentro del barrio y por encima del piso de al lado.
+        if (y >= ob.h - 0.5 || Math.abs(x + f.nx) > 22 || Math.abs(z + f.nz) > 58 || !free(x, z, 1.3)) continue;
+        for (let up = y; up < Math.min(ob.h - 0.8, y + 7); up += 1.7 + rnd()) {
+          const k = 1 + rnd() * 0.7;
+          b.add(`Rock_Medium_${1 + Math.floor(rnd() * 3)}`, place(x - f.nx * (0.55 + rnd() * 0.3), up, z - f.nz * (0.55 + rnd() * 0.3), rnd() * 6.28, k, k, k), STONE);
+        }
+      }
+    }
+  }
+  for (let i = 0; i < 900; i++) {
+    const x = (rnd() - 0.5) * 43;
+    const z = (rnd() - 0.5) * 112;
+    if (!free(x, z, 0.3)) continue;
+    const y = groundAt(d, x, z);
+    const k = rnd();
+    const s = 0.7 + rnd() * 0.7;
+    const at = (w: number, h: number) => place(x, y, z, rnd() * 6.28, s * w, s * h, s * w);
+    if (k < 0.7) b.add('Grass_Common_Tall', at(0.7, 0.32), WILD, 'pasto');
+    else if (k < 0.85) b.add('Fern_1', at(0.18, 0.24), OLIVE, 'planta');
+    else if (k < 0.93) b.add('Plant_1_Big', at(0.25, 0.25), OLIVE, 'planta');
+    else if (free(x, z, 0.8)) b.add('Bush_Common', at(0.7, 0.7), OLIVE, 'hojas');
+  }
+}
+const STONE = new THREE.Color(0.7, 0.66, 0.58);
+const WILD = new THREE.Color(0.66, 0.48, 0.3);
+const OLIVE = new THREE.Color(0.62, 0.5, 0.42);
+const DRY = new THREE.Color(0.72, 0.42, 0.3);
+
+function street(b: Batch, look: DistrictLook, rnd: () => number) {
+  for (const [x, z, yaw] of look.sidewalks) b.add('Sidewalk_Straight_3m', place(x, 0.07, z, yaw, 1, 0.5, 1));
+  for (const [x, z] of look.crosswalks) {
+    for (const dx of [-5.1, 0, 5.1]) b.add('Decal_Crosswalk', place(x + dx, 0.15 + 0.035, z, Math.PI / 2, 0.75, 1, 0.94), WORN);
+  }
+  for (const [x, z] of look.manholes) b.add('Prop_ManholeCover', place(x, 0.02, z, rnd() * 6.28));
+  for (const [x, z] of look.drains) b.add('Prop_Drain', place(x, 0, z, 0));
+  for (const [x, z] of look.bollards) b.add('Prop_Bollard', place(x, 0.05, z, 0, 1.2, 1.1, 1.2));
+}
+const WORN = new THREE.Color(0.62, 0.6, 0.56);
+
+/** Hojas y pasto se mecen en la tarjeta gráfica, más cuanto más altos. */
+function sway(mat: THREE.MeshStandardMaterial, wind: { value: number }, amount: string) {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uWind = wind;
+    sh.vertexShader = `uniform float uWind;\n${sh.vertexShader}`.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+       float gust = sin(uWind * 1.3 + position.x * 0.35 + position.z * 0.27) + 0.45 * sin(uWind * 3.1 + position.x * 1.7 + position.z);
+       transformed.xz += vec2(0.8, 0.5) * gust * ${amount} * max(0.0, position.y);`,
+    );
+  };
+}
+
+export async function loadCity(district: District, maxAnisotropy: number): Promise<CityVisual> {
+  const gltf = await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/ciudad.glb`);
+  const pieces: Pieces = new Map();
+  for (const node of gltf.scene.children) {
+    const list: THREE.Mesh[] = [];
+    node.traverse((o) => { if ((o as THREE.Mesh).isMesh) list.push(o as THREE.Mesh); });
+    pieces.set(node.name, list);
+  }
+  const rnd = seeded(1538);
+  const b = new Batch(pieces);
+  // Cara que mira al mapa: en el borde es la única que se ve.
+  const inner = (x: number, z: number) => (Math.abs(x) > Math.abs(z) ? (x < 0 ? 1 : 3) : z > 0 ? 2 : 0);
+  for (const ob of district.obstacles) {
+    const edge = ob.id.startsWith('lin_');
+    if (ob.kind === 'building') building(b, ob, district.look.styles[ob.id] ?? 'colonial', edge ? [inner(ob.x, ob.z)] : [0, 1, 2, 3], edge ? inner(ob.x, ob.z) : ob.id === 'ref_house' ? 2 : ob.x < 0 ? 1 : 3, rnd);
+    else if (CITY_KINDS.has(ob.kind)) walls(b, ob);
+  }
+  // Dintel: tapa el hueco entre la puerta y el techo.
+  for (const door of district.doors) b.box('concreto', door.hingeX, (door.h + 4) / 2, door.hingeZ + door.d / 2, 0.5, 4 - door.h, door.d + 0.1, new THREE.Color(0.62, 0.55, 0.42));
+  for (const [x, z, w, d, h, style, color] of district.look.backdrop) {
+    building(b, { x, z, w, d, h, color }, style, [inner(x, z)], -1, rnd);
+  }
+  street(b, district.look, rnd);
+  plants(b, district, rnd);
+
+  const group = new THREE.Group();
+  b.build(group);
+  const wind = { value: 0 };
+  sway(b.material('hojas'), wind, '0.008');
+  sway(b.material('pino'), wind, '0.005');
+  sway(b.material('planta'), wind, '0.03');
+  sway(b.material('pasto'), wind, '0.05');
+  const interior = b.material('interior');
+  interior.emissive.set(0xffffff);
+  interior.emissiveMap = interior.map;
+  interior.emissiveIntensity = 0.25;
+  interior.roughness = 0.12;
+  b.material('moldura').color.set('#cfc8ba');
+  b.material('corteza').color.set('#8f8378');
+  const decal = b.material('marcas');
+  decal.transparent = true;
+  decal.depthWrite = false;
+  decal.polygonOffset = true;
+  decal.polygonOffsetFactor = -2;
+  const all = new Set<THREE.MeshStandardMaterial>();
+  for (const list of pieces.values()) for (const m of list) all.add(m.material as THREE.MeshStandardMaterial);
+  const textures = new Set<THREE.Texture>();
+  for (const m of all) for (const t of [m.map, m.normalMap]) if (t) { t.anisotropy = Math.min(8, maxAnisotropy); textures.add(t); }
+  return {
+    group,
+    wind,
+    asphalt: b.material('asfalto'),
+    grime: b.material('concreto').map!,
+    dispose() {
+      group.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+      for (const list of pieces.values()) for (const m of list) m.geometry.dispose();
+      all.forEach((m) => m.dispose());
+      textures.forEach((t) => t.dispose());
+      group.removeFromParent();
+    },
+  };
+}
+
+/** Obstáculos cuyo cuerpo de cajas se reemplaza por piezas del kit. */
+export const CITY_KINDS = new Set(['wall', 'pillar', 'terrace', 'barrier', 'building']);

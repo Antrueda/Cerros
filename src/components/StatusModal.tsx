@@ -5,6 +5,7 @@ interface StatusModalProps {
   hud: HudSnapshot;
   mode: 'paused' | 'gameover';
   onResume: () => void;
+  onSensitivityChange: (value: number) => void;
   onRestart: () => void;
   onOpenCreator: () => void;
   onTitle: () => void;
@@ -14,6 +15,7 @@ export const StatusModal: React.FC<StatusModalProps> = ({
   hud,
   mode,
   onResume,
+  onSensitivityChange,
   onRestart,
   onOpenCreator,
   onTitle,
@@ -32,7 +34,7 @@ export const StatusModal: React.FC<StatusModalProps> = ({
             : isVictory
               ? 'Resististe las 5 oleadas y aseguraste La Loma.'
               : hud.shelter.integrity <= 0
-                ? 'La horda derrumbó el portón principal del refugio.'
+                ? 'La horda derribó el portón y entró al refugio.'
                 : 'No lograste sobrevivir al ataque en las calles de ceniza.'}
         </p>
 
@@ -52,6 +54,22 @@ export const StatusModal: React.FC<StatusModalProps> = ({
             <div className="font-mono-num text-xl font-bold text-[#f4efe3]">{hud.score}</div>
           </div>
         </div>
+
+        {mode === 'paused' && (
+          <label className="mt-5 flex items-center gap-3 text-xs text-[#c2bbb0]">
+            <span className="whitespace-nowrap">Sensibilidad del ratón</span>
+            <input
+              type="range"
+              min={0.2}
+              max={3}
+              step={0.1}
+              value={hud.mouseSensitivity}
+              onChange={(e) => onSensitivityChange(Number(e.target.value))}
+              className="flex-1 accent-[#d99f38]"
+            />
+            <span className="font-mono-num w-7 text-right">{hud.mouseSensitivity.toFixed(1)}</span>
+          </label>
+        )}
 
         <div className="mt-6 flex flex-col gap-2">
           {mode === 'paused' ? (

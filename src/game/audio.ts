@@ -301,6 +301,13 @@ class GameAudio {
     this.tone(360, 210, 0.55, 'triangle', 0.06);
   }
 
+  /** Motor y poleas del teleférico, un tirón cada vez. */
+  public cableCar() {
+    this.noise(1.1, 240, 0.12, 'lowpass');
+    this.tone(74, 68, 1.1, 'sawtooth', 0.05);
+    this.tone(1180, 940, 0.35, 'triangle', 0.025);
+  }
+
   public grabStruggle() {
     this.tone(110, 62, 0.12, 'sawtooth', 0.12);
     this.noise(0.08, 420, 0.09, 'lowpass');

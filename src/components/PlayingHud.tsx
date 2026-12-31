@@ -29,7 +29,7 @@ import {
   Wrench,
   Zap,
 } from 'lucide-react';
-import { isMeleeWeapon, WEAPON_META } from '../game/rules';
+import { isMeleeWeapon, WEAPON_META, WEAPON_SLOTS } from '../game/rules';
 import type { BuildPieceId, FloatingCallout, HudSnapshot, WeaponId } from '../game/types';
 
 interface PlayingHudProps {
@@ -57,8 +57,6 @@ interface PlayingHudProps {
   touchEnabled: boolean;
   onToggleTouch: () => void;
 }
-
-const WEAPON_ORDER: WeaponId[] = ['machete', 'varilla', 'bat', 'pistol', 'shotgun', 'bow', 'hacha', 'ballesta'];
 
 const CALLOUT_STYLES: Record<FloatingCallout['tone'], string> = {
   normal: 'text-[#f2ece0] text-xs font-semibold',
@@ -112,10 +110,10 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
   );
 
   const weaponAmmoLabel = (w: WeaponId): string => {
-    if (w === 'pistol') return `${hud.inventory.pistolAmmo}`;
-    if (w === 'shotgun') return `${hud.inventory.shotgunAmmo}`;
-    if (w === 'bow') return `${hud.inventory.arrows}`;
-    if (w === 'ballesta') return `${hud.inventory.crossbowBolts}`;
+    if (w === 'pistol') return `${hud.inventory.mag.pistol}/${hud.inventory.pistolAmmo}`;
+    if (w === 'shotgun') return `${hud.inventory.mag.shotgun}/${hud.inventory.shotgunAmmo}`;
+    if (w === 'bow') return `${hud.inventory.mag.bow}/${hud.inventory.arrows}`;
+    if (w === 'ballesta') return `${hud.inventory.mag.ballesta}/${hud.inventory.crossbowBolts}`;
     return `Nv.${hud.meleeLevel}`;
   };
 
@@ -291,46 +289,47 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
         ))}
       </div>
 
-      {/* Center Reticle (aiming, ranged weapon, or hit marker feedback) */}
+      {/* Mira: se abre con la dispersión y muestra una X si algo tapa el tiro */}
       {(hud.isAiming || isRanged || hud.hitMarker > 0) && (
-        <div
-          className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none"
-          aria-hidden="true"
-        >
-          <svg
-            width={hud.hitMarkerCrit ? '42' : '34'}
-            height={hud.hitMarkerCrit ? '42' : '34'}
-            viewBox="0 0 34 34"
-          >
-            <circle
-              cx="17"
-              cy="17"
-              r={hud.hitMarkerCrit ? '2.4' : '1.8'}
-              fill={hud.hitMarkerCrit ? '#ff6a42' : '#f4efe3'}
-              opacity="0.95"
-            />
-            <path
-              d="M17 6v5M17 23v5M6 17h5M23 17h5"
-              stroke={
-                hud.hitMarkerCrit
-                  ? '#ff5f38'
-                  : hud.hitMarker > 0
-                    ? '#e8a238'
-                    : '#f4efe3'
-              }
-              strokeWidth={hud.hitMarkerCrit ? '2.2' : '1.6'}
-              strokeLinecap="round"
-              opacity="0.88"
-            />
-            {hud.hitMarkerCrit && (
+        <div className="fixed left-1/2 top-1/2 pointer-events-none" aria-hidden="true">
+          <svg width="300" height="300" viewBox="-150 -150 300 300" className="-translate-x-1/2 -translate-y-1/2">
+            {hud.aimBlocked ? (
+              <path d="M-7 -7L7 7M7 -7L-7 7" stroke="#e8553c" strokeWidth="2.4" strokeLinecap="round" />
+            ) : (
+              <>
+                <circle r="1.6" fill="#f4efe3" opacity="0.95" />
+                {isRanged &&
+                  [0, 90, 180, 270].map((a) => (
+                    <path
+                      key={a}
+                      d={`M0 ${-hud.reticleGap - 2}v-7`}
+                      transform={`rotate(${a})`}
+                      stroke="#f4efe3"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      opacity={hud.isAiming ? 0.95 : 0.55}
+                    />
+                  ))}
+              </>
+            )}
+            {hud.hitMarker > 0 && (
               <path
-                d="M9 9l4 4M25 9l-4 4M9 25l4-4M25 25l-4-4"
-                stroke="#ff784f"
-                strokeWidth="1.8"
+                d="M-10 -10l5 5M10 -10l-5 5M-10 10l5 -5M10 10l-5 -5"
+                stroke={hud.hitMarkerCrit ? '#ff5f38' : '#e8a238'}
+                strokeWidth={hud.hitMarkerCrit ? 2.6 : 1.8}
                 strokeLinecap="round"
               />
             )}
           </svg>
+        </div>
+      )}
+
+      {hud.needsMouseLock && !touchEnabled && (
+        <div className="fixed left-1/2 top-[62%] -translate-x-1/2 px-4 py-2 rounded hud-panel text-sm text-[#f4efe3] text-center pointer-events-none">
+          Haz clic en el juego para controlar la cámara
+          <div className="text-[11px] text-[#bdb6a6] mt-0.5">
+            Clic derecho apunta · R recarga · Clic central cambia de hombro · Esc libera el ratón
+          </div>
         </div>
       )}
 
@@ -380,7 +379,7 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
             <div className="mt-1 flex items-center justify-between gap-3">
               <div className="flex items-center gap-1.5 text-xs text-[#ece5d5]">
                 <Shield className="w-3.5 h-3.5 text-[#d99f38]" />
-                <span>Refugio</span>
+                <span>{hud.shelter.integrity <= 0 ? 'Portón derribado' : hud.shelter.gateShut ? 'Portón cerrado' : 'Portón abierto'}</span>
               </div>
               <span className="font-mono-num text-xs font-bold text-[#f4efe3]">{Math.round(gatePct)}%</span>
             </div>
@@ -391,7 +390,9 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
               />
             </div>
             <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px]">
-              {hud.phase === 'explore' ? (
+              {!hud.hasShelter ? (
+                <span className="text-[#c7bfb0]">Aquí no llega la horda</span>
+              ) : hud.phase === 'explore' ? (
                 <>
                   <span className="text-[#c7bfb0] font-mono-num">Horda en {hud.phaseTimer}s</span>
                   <button
@@ -617,7 +618,11 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
               <circle cx="0" cy="0" r="44" fill="#181c18" stroke="rgba(226,214,188,0.22)" strokeWidth="1" />
               <line x1="-44" y1="0" x2="44" y2="0" stroke="rgba(255,255,255,0.08)" strokeWidth="1" />
               <line x1="0" y1="-44" x2="0" y2="44" stroke="rgba(255,255,255,0.08)" strokeWidth="1" />
-              <rect x="-11" y="13" width="22" height="19" fill="rgba(217,159,56,0.2)" stroke="#d99f38" strokeWidth="1" />
+              <g transform={`translate(0 ${-hud.mapZ})`}>
+              {hud.hasShelter && <rect x="-11" y="13" width="22" height="19" fill="rgba(217,159,56,0.2)" stroke="#d99f38" strokeWidth="1" />}
+              {hud.passagesMinimap.map((p, i) => (
+                <rect key={i} x={p.x - 2.5} y={p.z - 2.5} width="5" height="5" fill="#6fe0b0" />
+              ))}
               {hud.lootMinimap.map((l, i) => (
                 <circle key={i} cx={l.x} cy={l.z} r="2" fill="#e5b84b" opacity="0.85" />
               ))}
@@ -631,6 +636,7 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
                 />
               ))}
               <circle cx={hud.playerX} cy={hud.playerZ} r="3.2" fill="#f5f1e6" stroke="#111" strokeWidth="1" />
+              </g>
             </svg>
           </div>
 
@@ -905,7 +911,7 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
             </div>
           </div>
 
-          {/* Bottom-Center: Free-Placement Build Bar OR 8-Weapon Selection Strip */}
+          {/* Bottom-Center: Free-Placement Build Bar OR 3-Weapon Selection Strip */}
           {hud.buildMode ? (
             <div className="hud-panel rounded px-2.5 py-2 flex items-center gap-1.5 pointer-events-auto border border-[#72b570]/50">
               {(
@@ -972,7 +978,8 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
             </div>
           ) : (
             <div className="flex items-center gap-1 pointer-events-auto">
-              {WEAPON_ORDER.map((wid) => {
+              {WEAPON_SLOTS.map((slot, i) => {
+                const wid = hud.loadout[slot.id];
                 const meta = WEAPON_META[wid];
                 const active = hud.weapon === wid;
                 return (
@@ -985,14 +992,14 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
                       e.currentTarget.blur();
                     }}
                     title={`${meta.name} · ${meta.role}`}
-                    className={`px-2 py-1.5 rounded text-left transition-colors cursor-pointer min-w-[66px] whitespace-nowrap ${
+                    className={`px-2 py-1.5 rounded text-left transition-colors cursor-pointer min-w-[104px] whitespace-nowrap ${
                       active
                         ? 'bg-[#d99f38] text-[#141512]'
                         : 'hud-panel text-[#e6dfd1] hover:bg-[#2a2e29]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1.5 text-[9.5px] font-mono-num opacity-85">
-                      <span>[{meta.key}]</span>
+                      <span>[{i + 1}]</span>
                       <span>{weaponAmmoLabel(wid)}</span>
                     </div>
                     <div className="text-[10.5px] font-semibold mt-0.5">{meta.name}</div>

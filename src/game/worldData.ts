@@ -5,10 +5,13 @@ import type {
   InteriorFloorDef,
   ResourceId,
   ToxicZone,
+  GarmentId,
 } from './types';
 
 export interface LootNodeSeed {
   id: string;
+  /** Prenda mejorada en vez de suministros. */
+  garment?: GarmentId;
   x: number;
   z: number;
   y?: number;
@@ -24,6 +27,9 @@ export const SHELTER_CENTER = { x: 0, z: 22 };
 export const SHELTER_GATE = { x: 0, z: 12.2 };
 export const WORKBENCH_POS = { x: -5.4, z: 19.8 };
 
+/** Donde se para quien se cambia de ropa. */
+export const WARDROBE_POS = { x: -8.3, z: 24 };
+
 export const MONSERRATE_SUMMIT = { x: 0, z: -55, y: 6.4 };
 export const TUNNEL_BOUNDS = { minX: -23.5, maxX: -14.5, minZ: -29.5, maxZ: -11.5 };
 export const FLOODED_PARK_BOUNDS = { minX: 25.0, maxX: 39.5, minZ: -12.0, maxZ: 6.5 };
@@ -38,6 +44,7 @@ export const WORLD_OBSTACLES: BoxObstacle[] = [
   { id: 'ref_bar_w', x: -2.9, z: 10.6, w: 2.8, d: 1.1, h: 1.05, kind: 'barricade', vaultable: true },
   { id: 'ref_bar_e', x: 2.9, z: 10.6, w: 2.8, d: 1.1, h: 1.05, kind: 'barricade', vaultable: true },
   { id: 'workbench', x: -5.4, z: 19.8, w: 2.8, d: 1.2, h: 1.05, kind: 'workbench' },
+  { id: 'wardrobe', x: -10.3, z: 24, w: 0.8, d: 1.7, h: 2.1, kind: 'wardrobe' },
   { id: 'ref_crate_1', x: 6.2, z: 20.5, w: 2.2, d: 2.2, h: 1.2, kind: 'crate', climbable: true },
   { id: 'ref_crate_2', x: 6.2, z: 23.0, w: 1.8, d: 1.8, h: 1.0, kind: 'crate', vaultable: true },
   { id: 'ref_house', x: 0, z: 28.4, w: 11.5, d: 5.5, h: 4.8, kind: 'building', color: '#9c5b3e' },
@@ -265,6 +272,16 @@ export const LOOT_SEEDS: LootNodeSeed[] = [
     rare: true,
     items: { wood: 3, scrap: 3, arrows: 4, alcohol: 2 },
   },
+  // Ropa mejorada: siempre fuera del camino directo.
+  { id: 'ropa_camiseta', garment: 'camiseta', x: 8.6, z: 29.8, items: {} },
+  { id: 'ropa_manga_larga', garment: 'manga_larga', x: -18.2, z: 6.0, items: {} },
+  { id: 'ropa_pantalon', garment: 'pantalon', x: 17.0, z: -5.6, items: {} },
+  { id: 'ropa_gorra', garment: 'gorra', x: -4.2, z: -8.4, y: 1.55, items: {} },
+  { id: 'ropa_chaleco', garment: 'chaleco', x: 10.6, z: -20.3, y: 2.8, items: {} },
+  { id: 'ropa_botas', garment: 'botas', x: -16.0, z: -27.5, items: {} },
+  { id: 'ropa_tenis', garment: 'tenis', x: 37.5, z: -9.8, items: {} },
+  { id: 'ropa_bermuda', garment: 'bermuda', x: -19.0, z: -34.5, items: {} },
+  { id: 'ropa_chaqueta', garment: 'chaqueta', x: 6.4, z: -54.0, y: 6.4, items: {} },
 ];
 
 export const ENEMY_SPAWN_POINTS: Array<{ x: number; z: number }> = [
