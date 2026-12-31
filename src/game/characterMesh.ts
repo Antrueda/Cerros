@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { CharacterProfile, EnemyType, WeaponId, WeaponModState } from './types';
 
 export interface WeaponModMeshes {
@@ -26,6 +27,19 @@ export interface CharacterRig {
   weapons: Record<WeaponId, THREE.Group>;
   modMeshes: WeaponModMeshes;
   dispose: () => void;
+}
+
+let guns: Promise<THREE.Group> | null = null;
+
+/** Cambia las piezas simples de un arma por su modelo cuando termina de cargar. */
+function dressGun(group: THREE.Group, name: 'beretta' | 'remington', simple: THREE.Object3D[]) {
+  guns ??= new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/armas.glb`).then((g) => g.scene);
+  guns.then((scene) => {
+    const model = scene.getObjectByName(name)!.clone();
+    model.traverse((o) => { o.castShadow = true; });
+    group.remove(...simple);
+    group.add(model);
+  }).catch((err) => console.warn('No se pudieron cargar las armas', err));
 }
 
 function buildWeaponMeshes(): { weapons: Record<WeaponId, THREE.Group>; modMeshes: WeaponModMeshes } {
@@ -113,10 +127,10 @@ function buildWeaponMeshes(): { weapons: Record<WeaponId, THREE.Group>; modMeshe
   pBarrel.position.set(0, 0.1, 0.18);
   const pistolSilencer = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.22, 10), darkMetal);
   pistolSilencer.rotation.x = Math.PI / 2;
-  pistolSilencer.position.set(0, 0.1, 0.31);
+  pistolSilencer.position.set(0, 0.11, 0.275);
   pistolSilencer.visible = false;
   const pistolLaser = new THREE.Group();
-  const laserPod = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.026, 0.09), brassMat);
+  const laserPod = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.022, 0.07), darkMetal);
   laserPod.position.set(0, 0.062, 0.12);
   const laserDot = new THREE.Mesh(new THREE.SphereGeometry(0.008, 6, 6), new THREE.MeshBasicMaterial({ color: 0xff2b2b }));
   laserDot.position.set(0, 0.062, 0.17);
@@ -124,6 +138,7 @@ function buildWeaponMeshes(): { weapons: Record<WeaponId, THREE.Group>; modMeshe
   pistolLaser.visible = false;
   pistol.add(pGrip, pSlide, pBarrel, pistolSilencer, pistolLaser);
   pistol.rotation.x = -0.04;
+  dressGun(pistol, 'beretta', [pGrip, pSlide, pBarrel]);
 
   // 5. Escopeta Hechiza + Extended Choke/Heat-shield mod!
   const shotgun = new THREE.Group();
@@ -139,12 +154,13 @@ function buildWeaponMeshes(): { weapons: Record<WeaponId, THREE.Group>; modMeshe
   const shotgunChoke = new THREE.Group();
   const chokeTube = new THREE.Mesh(new THREE.CylinderGeometry(0.029, 0.026, 0.22, 10), darkMetal);
   chokeTube.rotation.x = Math.PI / 2;
-  chokeTube.position.set(0, 0.1, 0.64);
-  const shellRack = new THREE.Mesh(new THREE.BoxGeometry(0.078, 0.048, 0.14), new THREE.MeshStandardMaterial({ color: 0x9e2420, roughness: 0.55 }));
-  shellRack.position.set(0.015, 0.085, 0.1);
+  chokeTube.position.set(0, 0.06, 0.78);
+  const shellRack = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.048, 0.14), new THREE.MeshStandardMaterial({ color: 0x9e2420, roughness: 0.55 }));
+  shellRack.position.set(0.012, 0.045, 0.12);
   shotgunChoke.add(chokeTube, shellRack);
   shotgunChoke.visible = false;
   shotgun.add(sStock, sBody, sBarrel, sPump, shotgunChoke);
+  dressGun(shotgun, 'remington', [sStock, sBody, sBarrel, sPump]);
 
   // 6. Crafted Recurve Bow + Stabilizer & Pin Sight mod!
   const bow = new THREE.Group();

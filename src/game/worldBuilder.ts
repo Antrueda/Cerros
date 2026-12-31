@@ -42,52 +42,9 @@ export interface BuiltWorld {
   lampGlow: ReturnType<typeof buildLampGlow>;
   /** Lo que las piezas del kit reemplazan al terminar de cargar. */
   legacy: THREE.Object3D[];
+  /** Carros y buses de cajas, mientras llegan los modelos. */
+  cars: THREE.Object3D[];
   dispose: () => void;
-}
-
-function makeTransMilenioBus(w: number, d: number, h: number): THREE.Group {
-  const g = new THREE.Group();
-  const redMat = new THREE.MeshStandardMaterial({ name: 'pintura', color: 0x9e2420, roughness: 0.62, metalness: 0.28 });
-  const darkRedMat = new THREE.MeshStandardMaterial({ color: 0x611715, roughness: 0.78, metalness: 0.2 });
-  const roofMat = new THREE.MeshStandardMaterial({ name: 'pintura', color: 0xbdb7ad, roughness: 0.72, metalness: 0.18 });
-  const glassMat = new THREE.MeshStandardMaterial({ color: 0x202b30, roughness: 0.18, metalness: 0.55 });
-  const tireMat = new THREE.MeshStandardMaterial({ color: 0x1e1f1e, roughness: 0.92 });
-  const yellowStripe = new THREE.MeshStandardMaterial({ color: 0xd19f2e, roughness: 0.65 });
-
-  const chassis = new THREE.Mesh(new THREE.BoxGeometry(w, h * 0.72, d), redMat);
-  chassis.position.y = h * 0.42;
-  chassis.castShadow = true;
-  chassis.receiveShadow = true;
-  g.add(chassis);
-
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.12, d + 0.02), yellowStripe);
-  stripe.position.y = h * 0.45;
-  g.add(stripe);
-
-  const windows = new THREE.Mesh(new THREE.BoxGeometry(w - 0.08, h * 0.28, d - 0.4), glassMat);
-  windows.position.y = h * 0.8;
-  g.add(windows);
-
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(w, 0.18, d), roofMat);
-  roof.position.y = h - 0.08;
-  roof.castShadow = true;
-  roof.receiveShadow = true;
-  g.add(roof);
-
-  const ac = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.2, 1.4), darkRedMat);
-  ac.position.set(0, h + 0.05, -d * 0.22);
-  g.add(ac);
-
-  const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.34, 12);
-  wheelGeo.rotateZ(Math.PI / 2);
-  for (const sx of [-1, 1]) {
-    for (const sz of [-d * 0.33, d * 0.33]) {
-      const wheel = new THREE.Mesh(wheelGeo, tireMat);
-      wheel.position.set(sx * (w / 2 - 0.05), 0.36, sz);
-      g.add(wheel);
-    }
-  }
-  return g;
 }
 
 function makeBogotaTaxi(w: number, d: number, h: number): THREE.Group {
@@ -389,6 +346,8 @@ export function buildBogotaWorld(textures: ProceduralTexturePack, district: Dist
   const electricVisuals: ElectricVisual[] = [];
   const tunnelLights: THREE.PointLight[] = [];
   const legacy: THREE.Object3D[] = [];
+  const cars: THREE.Object3D[] = [];
+  const busMat = new THREE.MeshStandardMaterial({ name: 'pintura', color: 0x9e2420, roughness: 0.62, metalness: 0.28 });
 
   // 1. Main ground extended far beyond playable radius
   const groundMat = new THREE.MeshStandardMaterial({
@@ -543,10 +502,13 @@ export function buildBogotaWorld(textures: ProceduralTexturePack, district: Dist
     mark();
     wasCity = CITY_KINDS.has(ob.kind);
     const baseY = ob.y ?? 0;
-    if (ob.kind === 'bus') {
-      const bus = makeTransMilenioBus(ob.w, ob.d, ob.h);
-      bus.position.set(ob.x, baseY, ob.z);
-      group.add(bus);
+    if (ob.id.startsWith('bus_')) {
+      wasCity = false;
+      const part = new THREE.Mesh(new THREE.BoxGeometry(ob.w, ob.h, ob.d), busMat);
+      part.position.set(ob.x, baseY + ob.h / 2, ob.z);
+      part.castShadow = part.receiveShadow = true;
+      group.add(part);
+      cars.push(part);
       continue;
     }
     if (ob.kind === 'taxi') {
@@ -555,6 +517,7 @@ export function buildBogotaWorld(textures: ProceduralTexturePack, district: Dist
       taxi.position.set(ob.x, baseY, ob.z);
       if (isRotated) taxi.rotation.y = Math.PI / 2;
       group.add(taxi);
+      cars.push(taxi);
       continue;
     }
     if (ob.kind === 'barricade') {
@@ -1106,6 +1069,7 @@ export function buildBogotaWorld(textures: ProceduralTexturePack, district: Dist
     lampGlow,
     cabins,
     legacy,
+    cars,
     dispose,
   };
 }

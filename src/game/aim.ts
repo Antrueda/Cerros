@@ -37,7 +37,10 @@ export function rayBox(o: Vec3, d: Vec3, ob: BoxObstacle, inflate = 0): number |
     t1 = Math.min(t1, Math.max(a, b));
   }
   // Un rayo que nace dentro de la caja la ignora, para no bloquear a quien está pegado a ella.
-  return t0 <= t1 && t0 >= 0 ? t0 : null;
+  if (t0 > t1 || t0 < 0) return null;
+  // Por el vidrio pasan balas y miradas; la cámara llega con holgura y sí se queda adentro.
+  const y = o.y + d.y * t0;
+  return !inflate && ob.glass && y > ob.glass[0] && y < ob.glass[1] ? null : t0;
 }
 
 export function rayWorld(o: Vec3, d: Vec3, maxDist: number, obstacles: BoxObstacle[], inflate = 0): number {

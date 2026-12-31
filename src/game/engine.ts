@@ -111,6 +111,8 @@ import { ENEMY_SPAWN_POINTS, SHELTER_GATE, WARDROBE_POS, WORKBENCH_POS } from '.
 import { DISTRICTS, type District, type Passage } from './districts';
 import { buildSky, buildSplashes } from './sky';
 import { loadCity, type CityVisual } from './city';
+import { BUS } from './traffic';
+import { loadVehicles, type VehicleVisual } from './vehicles';
 import { buildBogotaWorld, CABLE_SIDE, type BuiltWorld } from './worldBuilder';
 
 const STORAGE_BEST_KEY = 'cerros_ceniza_best_v1';
@@ -297,6 +299,7 @@ export class CerrosGameEngine {
   private textures: ProceduralTexturePack;
   private world: BuiltWorld;
   private city: CityVisual | null = null;
+  private traffic: VehicleVisual | null = null;
   private sky = buildSky();
   private splashes = buildSplashes(260);
   private playerRig: CharacterRig;
@@ -768,11 +771,17 @@ export class CerrosGameEngine {
   /** Viste el barrio con el kit. Mientras carga, o si falla, se ve la ciudad de cajas. */
   private dressDistrict(): Promise<void> {
     const world = this.world;
-    return loadCity(this.district, this.renderer.capabilities.getMaxAnisotropy())
-      .then((city) => {
+    const vehicles = loadVehicles(this.district.obstacles).catch((err) => { console.warn('No se pudieron cargar los vehículos', err); return null; });
+    return Promise.all([loadCity(this.district, this.renderer.capabilities.getMaxAnisotropy()), vehicles])
+      .then(([city, traffic]) => {
         // Mientras cargaba se pudo pasar a otro barrio o reiniciar.
-        if (this.disposed || world !== this.world) return city.dispose();
+        if (this.disposed || world !== this.world) { traffic?.dispose(); return city.dispose(); }
         this.city = city;
+        this.traffic = traffic;
+        if (traffic) {
+          this.world.group.add(traffic.group);
+          for (const o of this.world.cars) o.visible = false;
+        }
         this.world.group.add(city.group);
         for (const o of this.world.legacy) o.visible = false;
         const ground = this.world.groundMat;
@@ -823,6 +832,8 @@ export class CerrosGameEngine {
 
     this.city?.dispose();
     this.city = null;
+    this.traffic?.dispose();
+    this.traffic = null;
     this.world.groundMat.map?.dispose();
     this.world.groundMat.normalMap?.dispose();
     this.world.group.removeFromParent();
@@ -2665,8 +2676,7 @@ export class CerrosGameEngine {
       this.hitMarkerCrit = hit.head;
     }
 
-    const muzzle = this.playerRig.weaponMount.getWorldPosition(_v3);
-    muzzle.addScaledVector(_axisZ.set(aim.x, aim.y, aim.z), 0.5);
+    const muzzle = this.playerRig.weaponMount.localToWorld(_v3.set(0, 0.08, weapon === 'shotgun' ? 0.74 : weapon === 'pistol' ? 0.24 : 0.5));
     if (weapon === 'pistol' || weapon === 'shotgun') {
       this.muzzleFlashMesh.position.copy(muzzle);
       this.muzzleFlashMesh.visible = true;
@@ -3320,9 +3330,10 @@ export class CerrosGameEngine {
     }
   }
 
-  /** Dentro de la farmacia o el taller no llueve. */
+  /** Dentro de un local o de un bus no llueve. */
   private underRoof() {
-    return this.district.interiors.some((f) => Math.abs(this.px - f.x) < f.w / 2 && Math.abs(this.pz - f.z) < f.d / 2 && Math.abs(this.py - f.y) < 3);
+    return this.district.obstacles.some((o) => o.car && o.kind === 'terrace' && Math.abs(this.px - o.x) < o.w / 2 && Math.abs(this.pz - o.z) < o.d / 2 && this.py < BUS.roof) ||
+      this.district.interiors.some((f) => Math.abs(this.px - f.x) < f.w / 2 && Math.abs(this.pz - f.z) < f.d / 2 && Math.abs(this.py - f.y) < 3);
   }
 
   private afterDraw(cb: () => void) {
@@ -4940,6 +4951,7 @@ export class CerrosGameEngine {
     dom.removeEventListener('webglcontextlost', this.handleContextLost);
 
     this.playerRig.dispose();
+    this.traffic?.dispose();
     this.city?.dispose();
     this.world.dispose();
     this.textures.dispose();
