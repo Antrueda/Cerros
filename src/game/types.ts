@@ -1,3 +1,4 @@
+import type { StreetKind } from './street';
 import type { GuideStep } from './guide';
 export type GameScreen = 'title' | 'creator' | 'playing' | 'paused' | 'crafting' | 'skills' | 'journal' | 'wardrobe' | 'gameover';
 
@@ -391,8 +392,11 @@ export interface ZiplineDef {
   };
 }
 
+/** `timer` en 0: no se muestra cuenta atrás. */
 export interface DynamicEventState {
-  kind: 'flare' | 'ambush';
+  kind: 'flare' | 'ambush' | StreetKind;
+  /** La horda espera mientras dura. */
+  waits?: boolean;
   label: string;
   x: number;
   z: number;

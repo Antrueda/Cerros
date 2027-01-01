@@ -156,7 +156,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = (p) => {
           <div className="truncate">{hud.zoneName}</div>
           {hud.hasShelter && (
             <div className={hud.phase === 'explore' ? 'text-[#e0c48a]' : 'text-[#ff9a80] font-semibold'}>
-              {hud.guide ? 'La horda espera' : hud.phase === 'explore' ? `Horda en ${hud.phaseTimer}s` : `Horda: ${hud.enemiesRemaining}`} · Portón {Math.round((hud.shelter.integrity / hud.shelter.maxIntegrity) * 100)}%
+              {hud.guide || hud.dynamicEvent?.waits ? 'La horda espera' : hud.phase === 'explore' ? `Horda en ${hud.phaseTimer}s` : `Horda: ${hud.enemiesRemaining}`} · Portón {Math.round((hud.shelter.integrity / hud.shelter.maxIntegrity) * 100)}%
             </div>
           )}
           {hud.objective && <div className={hud.phase === 'explore' ? '' : 'text-[#ffd36b] font-semibold'}>{hud.objective}</div>}

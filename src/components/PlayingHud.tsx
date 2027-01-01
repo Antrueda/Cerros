@@ -402,7 +402,7 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
                 <span className="text-[#c7bfb0]">Aquí no llega la horda</span>
               ) : hud.phase === 'explore' ? (
                 <>
-                  <span className="text-[#c7bfb0] font-mono-num">{hud.guide ? 'La horda espera' : `Horda en ${hud.phaseTimer}s`}</span>
+                  <span className="text-[#c7bfb0] font-mono-num">{hud.guide || hud.dynamicEvent?.waits ? 'La horda espera' : `Horda en ${hud.phaseTimer}s`}</span>
                   <button
                     type="button"
                     tabIndex={-1}
@@ -591,14 +591,14 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
           {hud.dynamicEvent && (
             <div
               className={`px-3 py-1 rounded text-[11px] font-semibold flex items-center gap-1.5 ${
-                hud.dynamicEvent.kind === 'flare'
+                hud.dynamicEvent.kind !== 'ambush' && hud.dynamicEvent.kind !== 'alcantarilla'
                   ? 'bg-[#362214]/92 border border-[#f09b43]/70 text-[#ffe0b8]'
                   : 'bg-[#361818]/92 border border-[#e3563c]/70 text-[#ffd4cc]'
               }`}
             >
               <TriangleAlert className="w-3.5 h-3.5 shrink-0" />
               <span>
-                {hud.dynamicEvent.label} · {Math.ceil(hud.dynamicEvent.timer)}s
+                {hud.dynamicEvent.label}{hud.dynamicEvent.timer > 0 && ` · ${Math.ceil(hud.dynamicEvent.timer)}s`}
               </span>
             </div>
           )}

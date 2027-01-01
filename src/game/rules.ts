@@ -1459,8 +1459,10 @@ export function computeDetectionRate(params: {
   ageGroup: AgeGroup;
   dotForward: number;
   isNight?: boolean;
+  /** Apagón y sin linterna: a oscuras solo oyen bien los chasqueadores. */
+  dark?: boolean;
 }): number {
-  const nightMult = params.isNight ? 0.72 : 1.0;
+  const nightMult = (params.isNight ? 0.72 : 1.0) * (params.dark && params.enemyType !== 'chasqueador' ? 0.6 : 1);
   const sightRange = (params.enemyType === 'chasqueador' ? 6.5 : params.enemyType === 'saqueador' ? 22 : params.enemyType === 'jefe' ? 19 : 15) * nightMult;
   if (params.dist > sightRange) return -0.8;
   if (params.inSmoke && params.dist > 2.6) return -1.1;

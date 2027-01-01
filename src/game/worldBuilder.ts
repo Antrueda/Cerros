@@ -1000,16 +1000,14 @@ export function buildBogotaWorld(textures: ProceduralTexturePack, district: Dist
   // 10. Streetlamps along Avenida Séptima
   const lampPostGeo = new THREE.CylinderGeometry(0.09, 0.13, 6.2, 7);
   const lampPositions = district.look.lamps;
+  const bulbMat = new THREE.MeshStandardMaterial({ name: 'bombillo', color: 0xffd28c, emissive: 0xffa640, emissiveIntensity: 3.2 });
   for (const [lx, lz] of lampPositions) {
     const ly = groundAt(district, lx, lz);
     const post = new THREE.Mesh(lampPostGeo, trimMat);
     post.position.set(lx, ly + 3.1, lz);
     const arm = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.1, 0.1), trimMat);
     arm.position.set(lx + (lx < 0 ? 0.6 : -0.6), ly + 6.1, lz);
-    const bulb = new THREE.Mesh(
-      new THREE.BoxGeometry(0.45, 0.1, 0.22),
-      new THREE.MeshStandardMaterial({ color: 0xffd28c, emissive: 0xffa640, emissiveIntensity: 3.2 })
-    );
+    const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.1, 0.22), bulbMat);
     bulb.position.set(lx + (lx < 0 ? 1.15 : -1.15), ly + 6.02, lz);
     group.add(post, arm, bulb);
   }

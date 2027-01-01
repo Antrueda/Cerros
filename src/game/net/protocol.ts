@@ -2,6 +2,7 @@ import type { AvatarState } from '../avatar';
 import type { Fall } from '../falls';
 import type { Vec3 } from '../aim';
 import type { HordeGoal } from '../hordes';
+import type { StreetEvent } from '../street';
 import type {
   AgeGroup, BuildPieceId, CharacterProfile, DifficultyId, DistrictId, EnemyAIState, EnemyType, Loadout, MeleeWeaponId, RangedWeaponId, ShelterState, WavePhase, WeaponId, WeaponModState,
 } from '../types';
@@ -63,6 +64,8 @@ export interface Shared {
   cabinUp: Record<string, number>;
   /** Objetivo de la oleada, y si la última se ganó cumpliéndolo. */
   goal: HordeGoal | null;
+  /** Lo que pasa en la calle. */
+  street: StreetEvent | null;
   won: boolean;
 }
 
@@ -125,6 +128,8 @@ export type CoopEvent =
   | { t: 'horde' }
   /** El invitado apagó la sirena o encontró al vecino. */
   | { t: 'goal'; what: 'sirena' | 'vecino' }
+  /** El invitado ayudó a la persona atrapada o arregló la caja de luz. */
+  | { t: 'street'; what: 'libre' | 'luz'; n: number }
   | { t: 'hour' }
   | { t: 'go'; to: DistrictId }
   | { t: 'travel'; to: DistrictId }

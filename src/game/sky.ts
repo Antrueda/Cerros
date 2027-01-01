@@ -115,11 +115,11 @@ export function buildLampGlow(bulbs: Array<[number, number, number]>) {
   return {
     group,
     /** 0 de día, 1 de noche. */
-    set(night: number, time: number) {
+    set(night: number, time: number, power = 1) {
       // Uno de cada cuatro faroles está fallando.
-      lights.forEach((l, i) => { l.intensity = night < 0.08 ? 0 : night * 46 * (i % 4 === 2 && Math.sin(time * 31 + i) * Math.sin(time * 2.3) > 0.55 ? 0.15 : 1); });
-      halo.opacity = 0.1 + night * 0.3;
-      pool.opacity = night * 0.16;
+      lights.forEach((l, i) => { l.intensity = night < 0.08 ? 0 : night * 46 * power * (i % 4 === 2 && Math.sin(time * 31 + i) * Math.sin(time * 2.3) > 0.55 ? 0.15 : 1); });
+      halo.opacity = (0.1 + night * 0.3) * power;
+      pool.opacity = night * 0.16 * power;
       pool.visible = night > 0.05;
     },
     dispose() {

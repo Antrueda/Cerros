@@ -143,6 +143,8 @@ import { wetGround, type WetGround } from './wetGround';
 import { AutoQuality, JUDGE_EVERY, liveQuality, QUALITY, QUALITY_LEVELS, type QualityChoice, type QualityLevel } from './quality';
 import { GUIDE, GUIDE_FOE, GUIDE_REST } from './guide';
 import { HordeCast } from './hordeCast';
+import { StreetCast } from './streetCast';
+import { BLACKOUT, CARAVAN, caravanRoute, holdsHorde, MOST_TRADES, person, pickStreet, rescued, RESCUE, SEWER, spotNear, streetText, tradeOf, type Spot, type StreetEvent, type StreetKind } from './street';
 import { ALLEY_SPAWNS, CIVIL, CIVIL_NAME, gateFor, GOALS, goalOf, goalText, goalWon, SIREN, startGoal, twoGates, type CivilState, type HordeGoal } from './hordes';
 import { firstPad, menuBack, menuMove, menuPress, PAD, PadButtons, stick } from './pad';
 import { BUS } from './traffic';
@@ -230,10 +232,16 @@ interface Prey {
   inSmoke: boolean;
   quiet: boolean;
   gorra: boolean;
+  /** Lleva la linterna prendida. */
+  lit: boolean;
   age: AgeGroup;
 }
 
 interface EnemyEntity {
+  /** Segundos que le faltan para acabar de salir de una alcantarilla. */
+  out?: number;
+  /** Suceso de la calle al que pertenece. */
+  street?: number;
   /** Trepador: el salto que avisa o que ya va en el aire. */
   leap?: Leap | null;
   id: number;
@@ -544,6 +552,18 @@ export class CerrosGameEngine {
   /** Primeros minutos guiados: paso en curso y lo que se ha hecho en él. */
   private guide: { at: number; yaw: number; turned: number; shot: boolean; loot: number; foe: EnemyEntity | null } | null = null;
   private readonly hordeCast = new HordeCast();
+  private readonly streetCast = new StreetCast();
+  /** Lo que está pasando en la calle, igual para los dos. */
+  private street: StreetEvent | null = null;
+  private streetCount = Math.floor(Math.random() * 8);
+  private streetLast: StreetKind | 'bengala' | null = null;
+  /** Lo que sigue, decidido antes para cargar a la gente con tiempo. */
+  private streetNext: StreetKind | 'bengala' | null = null;
+  private streetSeen: Pick<StreetEvent, 'n' | 'kind' | 'sprung' | 'done'> & { state: string; found: boolean } | null = null;
+  private streetBeat = 0;
+  private trades = 0;
+  /** Luz de la calle: 1 normal, 0 en un apagón. */
+  private power = 1;
   private wallRunSide: -1 | 1 = 1;
   private wallDir = { x: 0, z: 0 };
   private rollTimer = 0;
@@ -720,7 +740,7 @@ export class CerrosGameEngine {
   private allyDoing: string | null = null;
   private allyNet: Shared['ally'] | null = null;
   private points: Array<{ id: number; x: number; y: number; z: number; foe: number | null; label: string; mine: boolean; left: number }> = [];
-  private me: Prey = { mate: false, x: 0, y: 0, z: 0, crouching: false, inCover: false, inToxic: false, inSmoke: false, quiet: false, gorra: false, age: 'adult' };
+  private me: Prey = { mate: false, x: 0, y: 0, z: 0, crouching: false, inCover: false, inToxic: false, inSmoke: false, quiet: false, gorra: false, lit: false, age: 'adult' };
   private other: Prey = { ...this.me, mate: true };
   /** A quiénes pueden perseguir ahora los enemigos. */
   /** El vecino que se está salvando. */
@@ -889,7 +909,7 @@ export class CerrosGameEngine {
     this.playerRig = buildPlayerCharacter(this.profile, this.textures.contactShadowMap);
     this.playerRig.root.position.set(this.px, this.py, this.pz);
     this.playerRig.root.rotation.y = this.pYaw;
-    this.scene.add(this.playerRig.root, this.people.group, this.blood.group, this.hordeCast.group);
+    this.scene.add(this.playerRig.root, this.people.group, this.blood.group, this.hordeCast.group, this.streetCast.group);
     this.loadAvatar();
 
     // Build AI survivor companion Mateo
@@ -1198,6 +1218,7 @@ export class CerrosGameEngine {
     this.traps = [];
     this.clearDynamicEntities();
     this.clearDynamicEvent();
+    this.clearStreet();
     for (const sc of this.smokeClouds) this.scene.remove(sc.group);
     this.smokeClouds = [];
     this.callouts = [];
@@ -2587,6 +2608,7 @@ export class CerrosGameEngine {
     this.ziplineT = 0;
     this.foundNotes = [];
     this.clearDynamicEvent();
+    this.clearStreet();
     this.dynamicEventTimer = 18;
     this.autosaveTimer = 20;
     this.weapon = 'machete';
@@ -2877,10 +2899,11 @@ export class CerrosGameEngine {
   }
 
   private hurtCivil(e: EnemyEntity) {
-    const c = this.goal?.civil;
+    const c = this.inDanger();
     if (!c || c.hp <= 0) return;
-    c.hp -= e.damage * CIVIL.share;
-    this.hordeCast.hurt(Math.sin(e.yaw), Math.cos(e.yaw));
+    c.hp -= e.damage * (this.street?.who !== c ? CIVIL.share : this.street.kind === 'caravana' ? CARAVAN.share : RESCUE.share);
+    if (this.street?.who === c) this.streetCast.hurt(this.street, Math.sin(e.yaw), Math.cos(e.yaw));
+    else this.hordeCast.person.hurt(Math.sin(e.yaw), Math.cos(e.yaw));
     this.spawnBurst(c.x, c.y + 1.2, c.z, 0xc4362d, 8, 2.6);
     gameAudio.meleeHit(false);
     if (c.hp <= 0) c.state = 'muerto';
@@ -2889,7 +2912,7 @@ export class CerrosGameEngine {
 
   /** El objetivo en pantalla, igual para los dos: lo dibuja, lo hace sonar y anuncia cada cambio. */
   private showGoal(dt: number) {
-    if (goalOf(this.wave) === 'vecino' && this.district.id === 'centro') this.hordeCast.load();
+    if (goalOf(this.wave) === 'vecino' && this.district.id === 'centro') this.hordeCast.person.load();
     const g = this.district.id === 'centro' ? this.goal : null;
     this.hordeCast.update(dt, this.simTime, g, this.px, this.pz, this.footing);
     if (!g) return;
@@ -3007,6 +3030,338 @@ export class CerrosGameEngine {
     this.dynamicEventMesh = null;
     this.dynamicEvent = null;
   }
+
+  private clearStreet() {
+    this.street = this.streetSeen = this.streetNext = null;
+  }
+
+  /** Un suceso de la calle: el que se había decidido o, si aquí no cabe, una bengala. */
+  private launchNext() {
+    const kind = this.streetNext ?? 'bengala';
+    this.streetNext = null;
+    this.dynamicEventTimer = 38 + Math.random() * 14;
+    if (kind !== 'bengala' && this.launchStreet(kind)) return;
+    this.streetLast = kind === 'alcantarilla' ? kind : 'bengala';
+    if (kind === 'alcantarilla') {
+      // Sin tapas cerca, llegan por los callejones.
+      for (const [type, x, z] of this.district.ambush) this.spawnEnemy(type, x, z, false);
+      this.dynamicEvent = { kind: 'ambush', label: 'Emboscada en callejón', x: 0, z: -10, timer: 12 };
+      gameAudio.enemyAlert('chasqueador');
+      this.showBanner('¡Emboscada! Infectados emergen de las calles');
+      return;
+    }
+    const [fx, fz] = this.district.flares[Math.floor(Math.random() * this.district.flares.length)];
+    this.launchFlare({ x: fx, z: fz, timer: 32 });
+    this.send({ t: 'flare', f: { x: fx, z: fz, timer: 32 } });
+  }
+
+  private launchStreet(kind: StreetKind): boolean {
+    const roll = Math.random();
+    const d = this.district;
+    const e: StreetEvent = { n: this.streetCount + 1, kind, left: 0, who: null, to: null, far: 0, box: null, holes: [], sprung: false, done: false };
+    if (kind === 'caravana') {
+      const way = caravanRoute(d.flares, this.px, this.pz, roll);
+      if (!way) return false;
+      const [[x, z], to] = way;
+      e.who = person(x, this.nav.floor(x, z), z, CARAVAN.hp, 'sigue', 0);
+      Object.assign(e, { to, far: Math.hypot(to[0] - x, to[1] - z), left: CARAVAN.secs });
+      e.who.yaw = Math.atan2(to[0] - x, to[1] - z);
+    } else if (kind === 'rescate') {
+      const ringOf = ([x, z]: Spot) => Array.from({ length: 12 }, (_, i) => (i / 12 + roll) * Math.PI * 2)
+        .map((a): Spot => [x + Math.sin(a) * RESCUE.ring, z + Math.cos(a) * RESCUE.ring])
+        .filter(([a, b]) => this.nav.clear(x, z, a, b));
+      const at = spotNear(d.flares.filter((f) => ringOf(f).length > 3), this.px, this.pz, 16, 62, roll);
+      if (!at) return false;
+      const [x, z] = at;
+      const ring = ringOf(at);
+      e.who = person(x, this.nav.floor(x, z), z, RESCUE.hp, 'oculto', RESCUE.wait);
+      e.left = RESCUE.secs;
+      const types: EnemyType[] = ['errante', 'errante', this.wave > 2 ? 'chasqueador' : 'errante'];
+      types.forEach((type, i) => {
+        const [a, b] = ring[Math.floor((i * ring.length) / 3)];
+        this.spawnEnemy(type, a, b, false).street = e.n;
+      });
+    } else if (kind === 'apagon') {
+      const lamps = d.look.lamps.map(([x, z]): Spot => [x + (x < 0 ? 0.75 : -0.75), z]).filter(([x, z]) => this.nav.clear(x, z, x + (x < 0 ? 1.2 : -1.2), z));
+      const at = spotNear(lamps, this.px, this.pz, 14, 60, roll);
+      if (!at) return false;
+      e.box = { x: at[0], y: this.nav.floor(at[0], at[1]), z: at[1] };
+      e.left = BLACKOUT.secs;
+      const near = spotNear([...d.flares, ...d.ambush.map(([, x, z]): Spot => [x, z])], at[0], at[1], 3, 16, Math.random());
+      if (near && Math.hypot(near[0] - this.px, near[1] - this.pz) > 9) this.spawnEnemy('chasqueador', near[0], near[1], false);
+    } else {
+      const far = ([x, z]: Spot) => Math.hypot(x - this.px, z - this.pz);
+      e.holes = d.look.manholes.filter((h) => far(h) < SEWER.near && far(h) > SEWER.clear).sort((a, b) => far(a) - far(b)).slice(0, 2);
+      if (!e.holes.length) return false;
+      e.left = 16;
+    }
+    this.streetCount = e.n;
+    this.streetLast = kind;
+    this.street = e;
+    this.snapCount = 0;
+    return true;
+  }
+
+  /** Lo que avanza solo. Nada más donde se lleva la partida. */
+  private stepStreet(dt: number) {
+    const e = this.street;
+    if (!e) return;
+    e.left -= dt;
+    const close = (p: { x: number; z: number }, d: number) => [this.me, ...(this.mateHere ? [this.other] : [])].some((q) => Math.hypot(q.x - p.x, q.z - p.z) < d);
+    // Nadie desaparece a la vista: espera un rato a que se alejen.
+    const inSight = (e.done || e.who?.state === 'muerto') && e.who && e.left > -40 && close(e.who, 20);
+    if ((e.left <= 0 && !inSight) || this.phase === 'horde') {
+      // Los que quedaron lejos se van, para que no se junten de un suceso a otro.
+      for (const o of this.enemies.filter((q) => q.street)) {
+        o.hunts = false;
+        if (o.state === 'dead' || close(o, 32)) continue;
+        this.removeEnemy(o);
+        this.enemies.splice(this.enemies.indexOf(o), 1);
+      }
+      this.street = null;
+      this.dynamicEventTimer = 24 + Math.random() * 16;
+      this.snapCount = 0;
+      return;
+    }
+    if (e.done) return;
+    const c = e.who;
+    if (c?.state === 'muerto') { e.left = Math.min(e.left, 9); return; }
+    if (e.kind === 'caravana') this.walkCaravan(e, c!, dt);
+    else if (e.kind === 'rescate') {
+      const foes = this.enemies.filter((o) => o.street === e.n && o.state !== 'dead');
+      if (!foes.length) { e.sprung = true; c!.wait = Math.max(c!.wait, 1); return; }
+      if (c!.wait > 0 && (c!.wait -= dt) <= 0) for (const o of foes) this.sendAfter(o);
+    } else if (e.kind === 'alcantarilla') {
+      const t = 16 - e.left - SEWER.warn;
+      const sent = this.enemies.filter((o) => o.street === e.n).length;
+      const types: EnemyType[] = ['errante', 'errante', 'chasqueador', ...(this.wave > 2 ? ['errante' as const] : [])];
+      if (t < 0) return;
+      e.sprung = true;
+      if (sent < types.length && t > sent * SEWER.gap && e.left > 4) {
+        const [x, z] = e.holes[sent % e.holes.length];
+        // De a uno por boca: espera a que el anterior se quite.
+        if (this.enemies.some((o) => o.state !== 'dead' && Math.hypot(o.x - x, o.z - z) < 0.8)) return;
+        const o = this.spawnEnemy(types[sent], x, z, false);
+        o.street = e.n;
+        o.out = SEWER.climb;
+        o.y -= SEWER.deep;
+        o.rig.root.position.y = o.y;
+      }
+    }
+  }
+
+  private sendAfter(o: EnemyEntity) {
+    o.hunts = true;
+    if (o.state === 'patrol' || o.state === 'investigate') { o.state = 'chase'; o.alert = 1; }
+  }
+
+  private walkCaravan(e: StreetEvent, c: CivilState, dt: number) {
+    const [x, z] = e.to!;
+    const left = Math.hypot(x - c.x, z - c.z);
+    if (left < 1.4) {
+      c.state = 'salvo';
+      e.done = true;
+      e.left = 14;
+      this.snapCount = 0;
+      return;
+    }
+    if (!e.sprung && left < e.far * 0.6) {
+      e.sprung = true;
+      const spots = [...this.district.flares, ...this.district.ambush.map(([, a, b]): Spot => [a, b])].filter(([a, b]) => Math.hypot(a - this.px, b - this.pz) > 9);
+      for (let i = 0; i < CARAVAN.hunters; i++) {
+        const at = spotNear(spots, c.x, c.z, 9, 34, Math.random());
+        if (!at) break;
+        const o = this.spawnEnemy(i === 2 && this.wave > 2 ? 'chasqueador' : 'errante', at[0] + i * 0.4, at[1], false);
+        o.street = e.n;
+        this.sendAfter(o);
+      }
+    }
+    // Con infectados encima no camina: hay que quitárselos.
+    const fight = Math.hypot(this.px - c.x, this.pz - c.z) < 12;
+    if (this.enemies.some((o) => o.state !== 'dead' && (o.hunts || (fight && o.state !== 'patrol')) && Math.abs(o.y - c.y) < 2 && Math.hypot(o.x - c.x, o.z - c.z) < CARAVAN.halt)) return;
+    const res = this.walkStep(c, { x, y: this.nav.floor(x, z), z }, 'caravana', CARAVAN.pace * dt, 0.45);
+    c.x = res.x;
+    c.z = res.z;
+    c.y = THREE.MathUtils.damp(c.y, res.floorY, 10, dt);
+    c.yaw = res.yaw;
+  }
+
+  /** Sale por la boca de la alcantarilla: trepa el borde y ya queda persiguiendo. */
+  private climbOut(e: EnemyEntity, dt: number) {
+    e.out! -= dt;
+    const k = 1 - Math.max(0, e.out!) / SEWER.climb;
+    const top = this.nav.floor(e.x, e.z);
+    const prey = this.pickPrey(e);
+    e.yaw = Math.atan2(prey.x - e.x, prey.z - e.z);
+    const edge = { x: e.x + Math.sin(e.yaw) * 0.35, y: top, z: e.z + Math.cos(e.yaw) * 0.35 };
+    e.y = top - SEWER.deep * (1 - k);
+    e.climb = { from: { x: e.x, y: top - SEWER.deep, z: e.z }, to: edge, edge, over: false, t: GRAB + (MANTLE - GRAB) * k };
+    if (e.out! <= 0) {
+      e.out = undefined;
+      e.climb = null;
+      e.y = top;
+      e.state = 'chase';
+      e.alert = 1;
+    }
+    e.rig.root.position.set(e.x, e.y, e.z);
+    e.rig.root.rotation.y = e.yaw;
+    this.poseEnemy(e, dt);
+  }
+
+  private blackout() {
+    return this.street?.kind === 'apagon' && !this.street.done;
+  }
+
+  /** Apaga faroles y ventanas sin quitar ninguna luz de la escena. */
+  private dimStreet(dt: number) {
+    const to = this.blackout() ? 0 : 1;
+    if (this.power === to) return;
+    this.power = Math.abs(this.power - to) < 0.01 ? to : THREE.MathUtils.damp(this.power, to, 5, dt);
+    // Parpadea antes de irse del todo.
+    const glow = this.power * (this.power < 0.9 && Math.sin(this.simTime * 60) > 0.4 ? 0.3 : 1);
+    this.world.group.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+      if (m?.name === 'bombillo') m.emissiveIntensity = 3.2 * (to === this.power ? to : glow);
+      else if (m?.name === 'interior_luz') m.emissiveIntensity = 1.15 * (to === this.power ? to : glow);
+    });
+  }
+
+  /** Lo que se ve y se anuncia, igual para los dos. */
+  private showStreet(dt: number) {
+    const e = this.street;
+    this.streetCast.update(dt, this.simTime, e, this.px, this.pz, this.footing, (x, z) => this.nav.floor(x, z));
+    const was = this.streetSeen;
+    if (!e) {
+      if (was?.kind === 'apagon' && !was.done) this.showBanner('Volvió la luz');
+      this.streetSeen = null;
+      return;
+    }
+    const near = (p: { x: number; z: number }) => Math.hypot(p.x - this.px, p.z - this.pz);
+    if (e.kind === 'alcantarilla' && !e.sprung && (this.streetBeat -= dt) <= 0) {
+      this.streetBeat = 0.62;
+      gameAudio.rebarClang();
+    }
+    const now = { n: e.n, kind: e.kind, sprung: e.sprung, done: e.done, state: e.who?.state ?? '', found: Boolean(e.who && e.who.wait <= 0) };
+    this.streetSeen = now;
+    if (was?.n !== e.n) {
+      this.trades = 0;
+      this.streetBeat = 0;
+      this.buzz(0.25);
+      if (e.kind === 'caravana') {
+        gameAudio.radioChime();
+        this.say(CARAVAN.name, '¡Buenas! Vamos pasando con la zorra. Si nos cuida el camino, le cambio cosas.');
+        this.showBanner('Una caravana cruza el barrio: cambia cosas y escóltala');
+      } else if (e.kind === 'rescate') {
+        gameAudio.enemyAlert('errante');
+        this.say(rescued(e), '¡Auxilio! ¡Me tienen rodeado, no puedo salir!');
+        this.showBanner('Alguien pide auxilio: llega antes de que lo encuentren');
+      } else if (e.kind === 'apagon') {
+        gameAudio.electricZap();
+        const route = { centro: 'Los cables caídos ya no dan corriente: se puede cruzar por ahí', chapinero: 'Los cables caídos ya no dan corriente: se puede cruzar por ahí', monserrate: 'El teleférico no anda: toca por las gradas', bolivar: 'El cable no anda: toca a pie' }[this.district.id];
+        this.showBanner(`¡Se fue la luz! ${route}`);
+        this.say('Mateo', 'Sin linterna te ven menos, pero los chasqueadores oyen igual. La caja de luz se puede arreglar.');
+      } else this.showBanner('Algo golpea las tapas de las alcantarillas: ¡aléjate!');
+      this.emitHud();
+      return;
+    }
+    if (e.kind === 'caravana' && now.sprung && !was.sprung) this.showBanner('¡Van por la caravana! Defiéndela');
+    if (e.kind === 'rescate' && now.sprung && !was.sprung && now.state === 'oculto') this.showBanner(`Ya no queda ninguno: habla con ${rescued(e)}`);
+    if (e.kind === 'rescate' && now.found && !was.found) this.say(rescued(e), '¡Me vieron! ¡Ayuda!');
+    if (e.kind === 'alcantarilla' && now.sprung && !was.sprung) {
+      gameAudio.enemyAlert('errante');
+      for (const [x, z] of e.holes) this.spawnBurst(x, this.nav.floor(x, z) + 0.2, z, 0x6d675c, 14, 3);
+      this.showBanner('¡Salen de las alcantarillas!');
+    }
+    if (now.state === 'muerto' && was.state !== 'muerto') this.say('Mateo', e.kind === 'caravana' ? 'Perdimos la caravana… Esa gente alimentaba a medio barrio.' : `No alcanzamos a llegar por ${rescued(e)}.`);
+    if (now.done && !was.done) this.streetPrize(e, near);
+    if (now.state !== was.state || now.done !== was.done || now.sprung !== was.sprung) this.emitHud();
+  }
+
+  private streetPrize(e: StreetEvent, near: (p: { x: number; z: number }) => number) {
+    if (e.kind === 'caravana' && near(e.who!) > 60) return this.showBanner('La caravana llegó por su cuenta');
+    const inv = this.inventory;
+    const prize = ({
+      caravana: [['pistolAmmo', 8], ['shotgunAmmo', 3], ['bandages', 1]],
+      rescate: [['herbs', 2], ['cloth', 2], ['bandages', 1]],
+      apagon: [['scrap', 3], ['gunpowder', 2]],
+      alcantarilla: [],
+    } as const)[e.kind];
+    for (const [k, n] of prize) inv[k] += n;
+    this.score += 200;
+    gameAudio.radioChime();
+    if (e.kind === 'apagon') {
+      if (near(e.box!) < 12) this.spawnBurst(e.box!.x, e.box!.y + 1.2, e.box!.z, 0xffc864, 18, 3.6);
+      this.showBanner('Volvió la luz (+3 chatarra, +2 pólvora)');
+      return;
+    }
+    this.skillPoints += 1;
+    if (e.kind === 'caravana') {
+      this.say(CARAVAN.name, 'Llegamos completicos. Dios le pague, esto es para usted.');
+      this.showBanner('La caravana llegó a salvo (+1 PH, munición y vendaje)');
+    } else {
+      this.say(rescued(e), '¡Gracias! Pensé que hasta aquí llegaba. Tome, usted lo necesita más.');
+      this.showBanner(`Salvaste a ${rescued(e)} (+1 PH, hierbas, tela y vendaje)`);
+    }
+  }
+
+  /** Lo que se puede hacer aquí por lo que pasa en la calle. */
+  private streetHere(): { prompt: string; use: () => void } | null {
+    const e = this.street;
+    if (!e) return null;
+    const near = (p: { x: number; y: number; z: number }, r: number) => Math.hypot(this.px - p.x, this.pz - p.z) < r && Math.abs(this.py - p.y) < 1.5;
+    const c = e.who;
+    if (e.kind === 'caravana' && c && c.state !== 'muerto' && this.trades < MOST_TRADES && near(c, CARAVAN.near)) {
+      const t = tradeOf(e, this.trades);
+      const deal = `${t.n} de ${t.what} por ${t.m} ${t.for}`;
+      const inv = this.inventory as unknown as Record<string, number>;
+      if (inv[t.give] < t.n) return { prompt: `${CARAVAN.name} cambia ${deal}: no te alcanza`, use: () => this.showBanner(`Te falta ${t.what} para ese cambio`) };
+      return { prompt: `[E] Cambiar ${deal}`, use: () => {
+        inv[t.give] -= t.n;
+        inv[t.get] += t.m;
+        this.trades += 1;
+        gameAudio.pickup();
+        this.showBanner(`Cambiaste ${deal}`);
+        this.emitHud();
+      } };
+    }
+    if (e.kind === 'rescate' && c?.state === 'oculto' && e.sprung && near(c, RESCUE.near)) return { prompt: `[E] Ayudar a ${rescued(e)}`, use: () => this.advanceStreet('libre', e.n) };
+    if (e.kind === 'apagon' && e.box && !e.done && near(e.box, BLACKOUT.near)) {
+      const box = e.box;
+      return { prompt: '[E] Arreglar la caja de luz', use: () => {
+        this.pYaw = Math.atan2(box.x - this.px, box.z - this.pz);
+        if (this.startAct('reparar', BLACKOUT.fix, 0.96, () => { if (near(box, BLACKOUT.near + 0.4)) this.advanceStreet('luz', e.n); })) this.showBanner('Quédate quieto mientras la arreglas');
+      } };
+    }
+    return null;
+  }
+
+  private advanceStreet(what: 'libre' | 'luz', n: number) {
+    if (this.guest) return this.send({ t: 'street', what, n });
+    const e = this.street;
+    if (!e || e.n !== n || e.done) return;
+    if (what === 'libre' && e.kind === 'rescate' && e.sprung && e.who!.state === 'oculto') {
+      e.who!.state = 'salvo';
+      e.left = 14;
+    } else if (what === 'luz' && e.kind === 'apagon') e.left = 5;
+    else return;
+    e.done = true;
+    this.snapCount = 0;
+  }
+
+  /** Hacia dónde señala la flecha: solo lo que está cerca, para no robarle el lugar a la misión. */
+  private streetSpot(): { x: number; y?: number; z: number; label: string } | null {
+    const e = this.street;
+    const at = e && !e.done && e.who?.state !== 'muerto' ? e.who ?? e.box : null;
+    if (!e || !at || Math.hypot(at.x - this.px, at.z - this.pz) > 65) return null;
+    return { x: at.x, y: at.y, z: at.z, label: e.kind === 'apagon' ? 'Caja de luz' : e.kind === 'caravana' ? `Caravana de ${CARAVAN.name}` : e.sprung ? `Hablar con ${rescued(e)}` : 'Alguien pide auxilio' };
+  }
+
+  private streetHud(e: StreetEvent): DynamicEventState {
+    const at = e.who ?? e.box ?? { x: e.holes[0][0], z: e.holes[0][1] };
+    const text = e.who?.state === 'muerto' ? 'Ya no hay a quién ayudar' : e.kind === 'apagon' && e.done ? 'Volvió la luz' : e.kind === 'rescate' && e.sprung && !e.done ? `Habla con ${rescued(e)}` : streetText(e);
+    return { kind: e.kind, waits: holdsHorde(e), label: text, x: at.x, z: at.z, timer: e.done || e.who?.state === 'muerto' ? 0 : e.kind === 'apagon' ? e.left : e.kind === 'rescate' && !e.sprung ? Math.max(0, e.who!.wait) : 0 };
+  }
+
 
   private clearDynamicEntities() {
     for (const e of this.enemies) this.removeEnemy(e);
@@ -3282,7 +3637,7 @@ export class CerrosGameEngine {
     if (this.activeZipline) return null;
     const lesson = this.guide && GUIDE[this.guide.at];
     const urgent = this.phase === 'horde' ? this.hordeSpot()
-      : lesson ? (this.guide!.foe && lesson.id === 'sigilo' ? { x: this.guide!.foe.x, z: this.guide!.foe.z, label: lesson.title } : lesson.spot ? { ...lesson.spot, label: lesson.title } : null) : null;
+      : lesson ? (this.guide!.foe && lesson.id === 'sigilo' ? { x: this.guide!.foe.x, z: this.guide!.foe.z, label: lesson.title } : lesson.spot ? { ...lesson.spot, label: lesson.title } : null) : this.streetSpot();
     if (lesson && !urgent) return null;
     if (this.phase === 'horde' && !urgent) return null;
     if (this.benchGoal && Math.hypot(this.benchGoal.x - this.px, this.benchGoal.z - this.pz) < 2.8) this.benchGoal = null;
@@ -3662,7 +4017,7 @@ export class CerrosGameEngine {
     for (const zDef of this.district.ziplines) {
       if (Math.hypot(this.px - zDef.startX, this.pz - zDef.startZ) < 2.6 && Math.abs(this.py - zDef.startY) < 1.8) {
         if (zDef.cabin && !this.runs(zDef)) {
-          this.showBanner('Sin corriente: hay que prender los motores del cable');
+          this.showBanner(this.blackout() ? 'Apagón: el cable no se mueve. Ve a pie o arregla la caja de luz' : 'Sin corriente: hay que prender los motores del cable');
           return;
         }
         if (zDef.cabin && this.mateRide) {
@@ -3680,6 +4035,8 @@ export class CerrosGameEngine {
         return;
       }
     }
+    const passing = this.streetHere();
+    if (passing) return passing.use();
     // Dynamic flare supply crate interaction
     if (this.dynamicEvent?.kind === 'flare' && Math.hypot(this.px - this.dynamicEvent.x, this.pz - this.dynamicEvent.z) < 2.8) {
       this.inventory.pistolAmmo += 8;
@@ -4322,6 +4679,13 @@ export class CerrosGameEngine {
   }
 
   private fell(e: EnemyEntity) {
+      if (e.out !== undefined) {
+        // Cae sobre el asfalto, no dentro de la tierra.
+        e.out = undefined;
+        e.climb = null;
+        e.y = this.nav.floor(e.x, e.z);
+        e.rig.root.position.y = e.y;
+      }
       e.state = 'dead';
       e.hasToken = false;
       // El cuerpo cae y queda un momento en el suelo.
@@ -4528,7 +4892,7 @@ export class CerrosGameEngine {
   }
 
   private runs(line: ZiplineDef) {
-    return cableRuns(this.district.id, line.cabin?.needs, this.collected);
+    return !this.blackout() && cableRuns(this.district.id, line.cabin?.needs, this.collected);
   }
 
   private upOf(line: ZiplineDef) {
@@ -4605,10 +4969,12 @@ export class CerrosGameEngine {
     if (way) return this.phase === 'horde' ? 'Paso cerrado mientras dure la horda' : `[E] Ir a ${way.label}`;
     for (const zDef of this.district.ziplines) {
       if (Math.hypot(this.px - zDef.startX, this.pz - zDef.startZ) < 2.6 && Math.abs(this.py - zDef.startY) < 1.8) {
-        if (zDef.cabin && !this.runs(zDef)) return 'TransMiCable sin corriente: prende los motores';
+        if (zDef.cabin && !this.runs(zDef)) return this.blackout() ? 'Cable detenido por el apagón' : 'TransMiCable sin corriente: prende los motores';
         return `[E] Usar ${zDef.label}`;
       }
     }
+    const passing = this.streetHere();
+    if (passing) return passing.prompt;
     if (this.dynamicEvent?.kind === 'flare' && Math.hypot(this.px - this.dynamicEvent.x, this.pz - this.dynamicEvent.z) < 2.8) {
       return '[E] Recoger suministro de bengala';
     }
@@ -4772,7 +5138,10 @@ export class CerrosGameEngine {
     }
 
     this.animateGate(dt);
-    if (this.live) this.showGoal(dt);
+    if (this.live) {
+      this.showGoal(dt);
+      this.showStreet(dt);
+    }
     this.refuge?.update(this.simTime);
     this.bonfires?.update(this.simTime);
 
@@ -4785,9 +5154,9 @@ export class CerrosGameEngine {
 
     // Animate downed electrical cable arcs
     for (const ev of this.world.electricVisuals) {
-      const sparkOn = Math.sin(this.simTime * 28 + ev.id.length) > -0.25;
+      const sparkOn = !this.blackout() && Math.sin(this.simTime * 28 + ev.id.length) > -0.25;
       ev.sparkLine.visible = sparkOn;
-      ev.glowLight.intensity = sparkOn ? 5.5 + Math.random() * 4 : 1.0;
+      ev.glowLight.intensity = sparkOn ? 5.5 + Math.random() * 4 : this.power;
       if (sparkOn) {
         const attr = ev.sparkLine.geometry.attributes.position as THREE.BufferAttribute;
         const eh = this.district.electric.find((h) => h.id === ev.id);
@@ -4827,7 +5196,8 @@ export class CerrosGameEngine {
     this.sky.uniforms.uTime.value = this.simTime;
     this.sky.uniforms.uNight.value = effectiveNight;
     this.sky.uniforms.uFlash.value = this.lightningFlash;
-    this.world.lampGlow.set(effectiveNight, this.simTime);
+    this.dimStreet(dt);
+    this.world.lampGlow.set(effectiveNight, this.simTime, this.power);
     if (this.city) this.city.wind.value = this.simTime * (1 + this.rainIntensity);
     this.splashes.points.visible = this.rainIntensity > 0.08 && !this.inTunnel && !this.underRoof();
     this.splashes.uniforms.uTime.value = this.simTime;
@@ -5195,7 +5565,7 @@ export class CerrosGameEngine {
     // Electric downed cable hazard check (safe if airborne or sliding swiftly over puddle edge!)
     this.electricZapCooldown = Math.max(0, this.electricZapCooldown - dt);
     this.inElectricHazard =
-      this.py < 0.75 &&
+      this.py < 0.75 && !this.blackout() &&
       this.district.electric.some((eh) => Math.hypot(this.px - eh.x, this.pz - eh.z) < eh.radius);
     if (this.inElectricHazard && this.slideTimer <= 0 && this.electricZapCooldown <= 0) {
       this.electricZapCooldown = 0.65;
@@ -5249,6 +5619,7 @@ export class CerrosGameEngine {
 
     // Dynamic Bogotá events (supply flares & quick ambushes)
     this.dynamicEventTimer -= dt;
+    if (!this.guest) this.stepStreet(dt);
     if (this.dynamicEvent) {
       this.dynamicEvent.timer -= dt;
       if (this.dynamicEventMesh) {
@@ -5261,18 +5632,12 @@ export class CerrosGameEngine {
         }
         this.dynamicEvent = null;
       }
-    } else if (!this.guest && this.phase === 'explore' && this.dynamicEventTimer <= 0) {
-      this.dynamicEventTimer = 38 + Math.random() * 14;
-      if (Math.random() < 0.65) {
-        const [fx, fz] = this.district.flares[Math.floor(Math.random() * this.district.flares.length)];
-        this.launchFlare({ x: fx, z: fz, timer: 32 });
-        this.send({ t: 'flare', f: { x: fx, z: fz, timer: 32 } });
-      } else {
-        for (const [type, x, z] of this.district.ambush) this.spawnEnemy(type, x, z, false);
-        this.dynamicEvent = { kind: 'ambush', label: 'Emboscada en callejón', x: 0, z: -10, timer: 12 };
-        gameAudio.enemyAlert('chasqueador');
-        this.showBanner('¡Emboscada! Infectados emergen de las calles');
+    } else if (!this.guest && !this.street && this.phase === 'explore' && this.dynamicEventTimer < 12) {
+      if (!this.streetNext) {
+        this.streetNext = pickStreet(this.streetLast, this.night > 0.35, Math.random());
+        if (this.streetNext !== 'bengala') this.streetCast.load(this.streetNext, this.streetCount + 1);
       }
+      if (this.dynamicEventTimer <= 0) this.launchNext();
     }
 
     // Periodic autosave every 22s during gameplay
@@ -5294,11 +5659,11 @@ export class CerrosGameEngine {
 
     if (this.guest) {
       // Las oleadas las lleva quien creó la sala; aquí solo corre el reloj entre aviso y aviso.
-      if (this.phase === 'explore' && this.district.id === 'centro') this.phaseTimer = Math.max(0, this.phaseTimer - dt);
+      if (this.phase === 'explore' && this.district.id === 'centro' && !holdsHorde(this.street)) this.phaseTimer = Math.max(0, this.phaseTimer - dt);
     } else if (this.phase === 'explore') {
       // Lejos del refugio el reloj de la horda se detiene, para explorar sin apuro.
       if (this.guide) this.stepGuide();
-      else if (this.district.id === 'centro') this.phaseTimer -= dt;
+      else if (this.district.id === 'centro' && !holdsHorde(this.street)) this.phaseTimer -= dt;
       // El vecino termina de llegar aunque ya no quede nadie.
       this.stepGoal(dt, 0);
       if (this.phaseTimer <= 0) this.triggerHordeWave();
@@ -5316,6 +5681,7 @@ export class CerrosGameEngine {
         this.wave += 1;
         this.phase = 'explore';
         this.phaseTimer = 28 + (this.hasZone('vigia') ? VIGIA_SECONDS : 0);
+        this.dynamicEventTimer = Math.max(this.dynamicEventTimer, 7);
         this.harvest();
         if (helped(this.collected, 'abelardo')) {
           const s = this.shelter;
@@ -6214,6 +6580,11 @@ export class CerrosGameEngine {
         continue;
       }
 
+      if (e.out !== undefined) {
+        this.climbOut(e, dt);
+        continue;
+      }
+
       const prey = this.pickPrey(e);
       const dxP = prey.x - e.x;
       const dzP = prey.z - e.z;
@@ -6232,6 +6603,7 @@ export class CerrosGameEngine {
           ageGroup: prey.age,
           dotForward: dotP,
           isNight,
+          dark: this.blackout() && !prey.lit,
         });
         e.alert = THREE.MathUtils.clamp(e.alert + rate * (rate > 0 && prey.gorra ? 0.9 : 1) * dt, 0, 1);
         if (e.alert >= 1) {
@@ -6682,7 +7054,7 @@ export class CerrosGameEngine {
         this.within(this.district.water),
       foundNotes: [...this.foundNotes],
       foundGarments: this.foundGarments(),
-      dynamicEvent: this.dynamicEvent ? { ...this.dynamicEvent } : null,
+      dynamicEvent: this.street ? this.streetHud(this.street) : this.dynamicEvent ? { ...this.dynamicEvent } : null,
       inventory: {
         ...this.inventory,
         weaponDurability: { ...this.inventory.weaponDurability },
@@ -6901,7 +7273,7 @@ export class CerrosGameEngine {
       wave: this.wave, phase: this.phase, timer: this.phaseTimer, day: this.dayCycle, shelter: this.shelter,
       radio: [this.radioMissionIndex, this.radioMission.progress, this.radioMissionsDone],
       ally: { x: this.allyX, y: this.allyY, z: this.allyZ, yaw: this.allyYaw, away: this.allyAway, fixing: this.allyFixing, doing: this.allyDoing },
-      cabinUp: this.cabinUp, goal: this.goal, won: this.goalDone,
+      cabinUp: this.cabinUp, goal: this.goal, street: this.street, won: this.goalDone,
     };
   }
 
@@ -6994,6 +7366,7 @@ export class CerrosGameEngine {
     if (Math.abs(w.day - this.dayCycle) > 0.02) this.dayCycle = w.day;
     if (this.simTime >= this.shelterHold) this.applyShelter(w.shelter);
     this.goal = w.goal ?? null;
+    this.street = w.street ?? null;
     this.allyNet = w.ally;
     if (!this.activeZipline?.cabin && !this.mateRide && !this.together && JSON.stringify(w.cabinUp) !== JSON.stringify(this.cabinUp)) {
       this.cabinUp = w.cabinUp ?? {};
@@ -7127,27 +7500,36 @@ export class CerrosGameEngine {
   private lookAround(inToxic: boolean) {
     Object.assign(this.me, {
       x: this.px, y: this.py, z: this.pz, crouching: this.isCrouching, inCover: this.inCover, inToxic, inSmoke: this.inSmokeCloud,
-      quiet: this.unlockedSkills.includes('stealth_steps'), gorra: this.perk('gorra'), age: this.profile.ageGroup,
+      quiet: this.unlockedSkills.includes('stealth_steps'), gorra: this.perk('gorra'), lit: this.flashlightOn, age: this.profile.ageGroup,
     });
     this.preys = this.down > 0 ? [] : [this.me];
     if (this.mateHere) {
       const s = this.mate!.now!;
-      Object.assign(this.other, { x: s.x, y: s.y, z: s.z, ...s.seen });
+      Object.assign(this.other, { x: s.x, y: s.y, z: s.z, lit: s.beam !== null, ...s.seen });
       if (!s.down) this.preys.push(this.other);
     }
-    const c = this.goal?.civil;
-    if (c && (c.state === 'sigue' || (c.state === 'oculto' && c.wait <= 0))) this.preys.push(Object.assign(this.civil, { x: c.x, y: c.y, z: c.z, crouching: c.state === 'oculto' }));
+    const c = this.inDanger();
+    if (c) this.preys.push(Object.assign(this.civil, { x: c.x, y: c.y, z: c.z, crouching: c.state === 'oculto' }));
     if (!this.preys.length) this.preys.push(this.me);
+  }
+
+  /** El vecino al que los enemigos pueden atacar ahora: el de la horda o el de la calle, que nunca coinciden. */
+  private inDanger(): CivilState | null {
+    const c = this.street ? this.street.who : this.goal?.civil;
+    return c && (c.state === 'sigue' || (c.state === 'oculto' && c.wait <= 0)) ? c : null;
   }
 
   /** Persigue al más cercano, y por un rato a quien le acaba de pegar. */
   private pickPrey(e: EnemyEntity): Prey {
     if (e.hunts && this.preys.includes(this.civil) && this.simTime >= e.grudge) return (e.prey = this.civil);
-    if (!this.preys.includes(e.prey)) e.prey = this.preys[0];
-    if (this.preys.length < 2) return e.prey;
+    // En la calle solo atacan al vecino los que vienen por él; los demás no lo matan por pasar cerca.
+    const preys = this.street ? this.preys.filter((p) => p !== this.civil) : this.preys;
+    if (!preys.length) return (e.prey = this.me);
+    if (!preys.includes(e.prey)) e.prey = preys[0];
+    if (preys.length < 2) return e.prey;
     if (this.simTime < e.grudge) return e.prey;
     const far = (p: Prey) => Math.hypot(p.x - e.x, p.z - e.z) + Math.abs(p.y - e.y) * 2;
-    const alt = this.preys.reduce((a, b) => (b !== e.prey && (a === e.prey || far(b) < far(a)) ? b : a));
+    const alt = preys.reduce((a, b) => (b !== e.prey && (a === e.prey || far(b) < far(a)) ? b : a));
     const calm = e.state === 'patrol' || e.state === 'investigate';
     if (far(alt) < far(e.prey) * (calm ? 1 : 0.7)) e.prey = alt;
     return e.prey;
@@ -7352,6 +7734,7 @@ export class CerrosGameEngine {
         return;
       case 'horde': if (!this.guest) this.triggerHordeWave(); return;
       case 'goal': if (!this.guest && (ev.what === 'sirena' || ev.what === 'vecino')) this.advanceGoal(ev.what, true); return;
+      case 'street': if (!this.guest && (ev.what === 'libre' || ev.what === 'luz')) this.advanceStreet(ev.what, ev.n); return;
       case 'hour': if (!this.guest) this.cycleTimeOfDay(); return;
       case 'go': {
         const way = this.district.passages.find((p) => p.to === ev.to);
@@ -7554,6 +7937,7 @@ export class CerrosGameEngine {
     this.allyAvatar?.dispose();
     this.people.dispose();
     this.hordeCast.dispose();
+    this.streetCast.dispose();
     this.blood.dispose();
     for (const e of this.enemies) e.avatar?.dispose();
     this.disposed = true;
