@@ -283,6 +283,11 @@ export function buildRefuge(woodMap: THREE.Texture): RefugeVisual {
     },
   };
 
+  const stool = (k: Kit, x: number) => {
+    k.can(wood, x, 0.43, 24.35, 0.19, 0.05);
+    for (let i = 0; i < 3; i++) k.box(dark, x + Math.sin(i * 2.1) * 0.12, 0.2, 24.35 + Math.cos(i * 2.1) * 0.12, 0.045, 0.42, 0.045);
+  };
+
   // El rincón de cada quien va donde dice CORNERS (survivors.ts).
   const corner: Record<PersonId, (k: Kit) => void> = {
     rosa(k) {
@@ -317,6 +322,7 @@ export function buildRefuge(woodMap: THREE.Texture): RefugeVisual {
       k.box(glow('#ffc864', 1.6), -3.7, 1.02, 25.07, 0.24, 0.1, 0.01);
       for (const x of [-3.48, -3.4]) k.can(metal, x, 0.9, 25.06, 0.025, 0.04);
       k.put(new THREE.TorusGeometry(0.1, 0.02, 6, 16, Math.PI), paint('#222422'), -3, 0.83, 25.15, 0, 0.5, 0);
+      stool(k, -3.4);
       // Antena alta: se ve desde la calle.
       k.can(metal, -2.65, 2.7, 25.5, 0.035, 5.4, 0.02);
       for (let i = 0; i < 4; i++) k.box(metal, -2.65, 4.1 + i * 0.36, 25.5, 1.3 - i * 0.24, 0.025, 0.025, 0.5);
@@ -332,6 +338,7 @@ export function buildRefuge(woodMap: THREE.Texture): RefugeVisual {
       }
     },
     blanca(k) {
+      stool(k, 3.4);
       // Telar con la ruana a medio tejer.
       for (const s of [-1, 1]) k.box(dark, 3.4 + s * 0.66, 0.78, 25.2, 0.08, 1.56, 0.08);
       for (const y of [0.22, 1.5]) k.box(dark, 3.4, y, 25.2, 1.4, 0.09, 0.09);

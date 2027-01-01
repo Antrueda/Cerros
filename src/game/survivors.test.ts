@@ -3,8 +3,8 @@ import test from 'node:test';
 import { DISTRICTS } from './districts';
 import { NavGrid } from './nav';
 import { zoneObstacles } from './refuge';
-import { createInitialInventory, REFUGE_ZONES, resolveCircleAABB } from './rules';
-import { cacheKnown, CLUES, cornerObstacles, goalsFor, MISSIONS, nextGoal, payErrand, pointId, SURVIVORS, whereIs } from './survivors';
+import { createInitialInventory, REFUGE_ZONES, resolveCircleAABB, type ZoneId } from './rules';
+import { cacheKnown, CHORES, CLUES, cornerObstacles, goalsFor, MISSIONS, nextChore, nextGoal, payErrand, pointId, SURVIVORS, whereIs } from './survivors';
 import { WARDROBE_POS, WORKBENCH_POS } from './worldData';
 
 const nobody = new Set<string>();
@@ -70,4 +70,18 @@ test('el encargo de materiales cobra lo justo y no deja a deber', () => {
   assert.equal(payErrand(s, inv), null);
   const left = payErrand(s, { ...inv, scrap: 9 })!;
   assert.deepEqual([left.wood, left.scrap], [0, 1]);
+});
+
+test('en el refugio nadie usa una zona que no se ha construido', () => {
+  for (const s of SURVIVORS) for (const zones of [[], ['cocina'], ['cocina', 'huerta', 'enfermeria']] as ZoneId[][]) {
+    let i = -1;
+    const seen = new Set<number>();
+    for (let k = 0; k < 8; k++) {
+      i = nextChore(s.id, i, zones);
+      const { zone } = CHORES[s.id][i];
+      assert.ok(!zone || zones.includes(zone), `${s.id} fue a ${zone}`);
+      seen.add(i);
+    }
+    assert.equal(seen.size, CHORES[s.id].filter((c) => !c.zone || zones.includes(c.zone)).length);
+  }
 });

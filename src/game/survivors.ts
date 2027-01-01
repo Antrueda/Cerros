@@ -1,4 +1,5 @@
 import { look, type NpcLook } from './npc';
+import type { ZoneId } from './rules';
 import type { BoxObstacle, DistrictId, EnemyType, Inventory, ResourceId } from './types';
 
 /**
@@ -165,6 +166,63 @@ export const CLUES: Record<string, string> = {
 };
 
 export const helped = (done: ReadonlySet<string>, id: PersonId) => done.has(`sob_${id}`);
+/** Un oficio del refugio: dónde se para, hacia dónde mira y qué repite. */
+export interface Chore extends Place {
+  clip: string;
+  secs: number;
+  tool?: 'hacha' | 'cucharon' | 'regadera' | 'martillo';
+  /** Solo si esa zona ya está construida. */
+  zone?: ZoneId;
+  /** Por dónde se entra a un puesto pegado a un mueble: de ahí en adelante se acomoda en línea recta. */
+  from?: Spot;
+}
+
+/** Lo que hace cada quien en el refugio, por turnos. */
+export const CHORES: Record<PersonId, Chore[]> = {
+  rosa: [
+    { x: 9.35, z: 24.6, yaw: 1.57, from: { x: 8.7, z: 24.7 }, clip: 'Interact', secs: 16 },
+    { x: 9.2, z: 22.5, yaw: 1.57, from: { x: 8.6, z: 22.6 }, clip: 'Interact', secs: 18, zone: 'enfermeria' },
+    { x: 7.35, z: 26.7, yaw: -1.57, from: { x: 8.5, z: 25.7 }, clip: 'Sitting_Idle_Loop', secs: 22, zone: 'cocina' },
+    { x: 8.3, z: 24.2, yaw: -1.2, clip: 'Idle_FoldArms_Loop', secs: 10 },
+  ],
+  abelardo: [
+    { x: -5.6, z: 14.6, yaw: Math.PI, clip: 'TreeChopping_Loop', secs: 16, tool: 'martillo' },
+    { x: 2.9, z: 13.1, yaw: Math.PI, clip: 'Fixing_Kneeling', secs: 18, tool: 'martillo' },
+    { x: -4.4, z: 16.6, yaw: 0.9, clip: 'Idle_FoldArms_Loop', secs: 12 },
+  ],
+  yuli: [
+    { x: 7.1, z: 28.62, yaw: 0, from: { x: 8.25, z: 28.4 }, clip: 'Interact', secs: 20, tool: 'cucharon' },
+    { x: 9.3, z: 26.9, yaw: 1.57, from: { x: 8.7, z: 27.7 }, clip: 'Interact', secs: 16, zone: 'cocina' },
+    { x: 7.35, z: 27.5, yaw: -1.57, from: { x: 8.6, z: 28.5 }, clip: 'Sitting_Talking_Loop', secs: 20, zone: 'cocina' },
+  ],
+  tomas: [
+    { x: -3.4, z: 24.75, yaw: 0, from: { x: -3.4, z: 23.5 }, clip: 'Sitting_Talking_Loop', secs: 26 },
+    { x: -3.4, z: 24.75, yaw: 0, from: { x: -3.4, z: 23.5 }, clip: 'Sitting_Idle_Loop', secs: 18 },
+    { x: -0.6, z: 23.6, yaw: 2.4, clip: 'Idle_Talking_Loop', secs: 14 },
+  ],
+  hernan: [
+    { x: 4.8, z: 14.75, yaw: Math.PI, clip: 'TreeChopping_Loop', secs: 20, tool: 'hacha' },
+    { x: 6, z: 16.6, yaw: 1.2, clip: 'Idle_FoldArms_Loop', secs: 12 },
+    { x: 3.2, z: 17.6, yaw: 2.6, clip: 'Idle_Talking_Loop', secs: 10 },
+  ],
+  blanca: [
+    { x: 3.4, z: 24.75, yaw: 0, from: { x: 3.4, z: 23.5 }, clip: 'Sitting_Talking_Loop', secs: 26 },
+    { x: 8.5, z: 17.4, yaw: 1.57, from: { x: 8.1, z: 17.3 }, clip: 'Farm_Watering', secs: 16, tool: 'regadera', zone: 'huerta' },
+    { x: 8.5, z: 14.9, yaw: 1.57, from: { x: 8.1, z: 15.7 }, clip: 'Farm_Watering', secs: 14, tool: 'regadera', zone: 'huerta' },
+    { x: 2.2, z: 22.6, yaw: 2.6, clip: 'Idle_Talking_Loop', secs: 12 },
+  ],
+};
+
+/** El siguiente oficio que se puede hacer con las zonas que hay. */
+export function nextChore(id: PersonId, after: number, zones: readonly ZoneId[]): number {
+  const list = CHORES[id];
+  for (let k = 1; k <= list.length; k++) {
+    const i = (after + k) % list.length;
+    if (!list[i].zone || zones.includes(list[i].zone!)) return i;
+  }
+  return 0;
+}
+
 export const isProgress = (id: string) => /^(hab|enc|sob|pun|mis)_/.test(id);
 
 /** Lo que trae cada quien a su rincón del refugio. */

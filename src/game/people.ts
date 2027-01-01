@@ -1,16 +1,41 @@
 import * as THREE from 'three';
 import { loadNpc, STANDING, type PlayerAvatar } from './avatar';
-import { MISSIONS, pointId, SURVIVORS, whereIs, type PersonId } from './survivors';
+import { CHORES, helped, MISSIONS, nextChore, pointId, SURVIVORS, whereIs, type Chore, type PersonId, type Survivor } from './survivors';
+import type { ZoneId } from './rules';
 import type { DistrictId } from './types';
 
 const SEEN = 42;
+
+interface Member {
+  avatar: PlayerAvatar | null;
+  root: THREE.Group;
+  yaw: number;
+  /** Solo quien ya vive en el refugio se mueve. */
+  x: number;
+  z: number;
+  chore: number;
+  left: number;
+  /** Sentado o a punto de sentarse: entra y sale en línea recta. */
+  seat: 'no' | 'entra' | 'puesto' | 'sale';
+  tools: Map<string, THREE.Object3D>;
+}
+
+/** Lo que el motor presta para moverse por el refugio. */
+export interface Yard {
+  zones: readonly ZoneId[];
+  /** Hay horda: todos se agachan donde estén. */
+  alarm: boolean;
+  /** A quién se le está hablando. */
+  talking: string | null;
+  walk(who: { x: number; z: number }, to: { x: number; z: number }, goal: string, step: number): { x: number; z: number; yaw: number };
+}
 
 /** Sobrevivientes, lo que piden traer y los puntos de la misión del barrio. */
 export class People {
   readonly group = new THREE.Group();
   /** Recién ayudados: se van al refugio cuando quien juega se aleja. */
   readonly leaving = new Set<PersonId>();
-  private cast = new Map<PersonId, { avatar: PlayerAvatar | null; root: THREE.Group; yaw: number }>();
+  private cast = new Map<PersonId, Member>();
   private things = new Map<string, { mesh: THREE.Group; lit?: THREE.Object3D }>();
   private district: DistrictId = 'centro';
   private gone = false;
@@ -30,17 +55,76 @@ export class People {
     this.things.set(id, made);
   }
 
+  /** Dónde está alguien ahora mismo, también si anda de un oficio a otro. */
+  place(s: Survivor, done: ReadonlySet<string>): { x: number; y?: number; z: number } | null {
+    const at = whereIs(s, this.district, done, this.leaving);
+    const who = this.cast.get(s.id);
+    return at && who && this.settled(s, done) ? { x: who.x, y: at.y, z: who.z } : at;
+  }
+
+  private settled(s: Survivor, done: ReadonlySet<string>) {
+    return this.district === 'centro' && helped(done, s.id) && !this.leaving.has(s.id);
+  }
+
+  /** Va a su oficio, lo hace un rato y pasa al siguiente. Devuelve qué hace, o null si camina. */
+  private work(who: Member, s: Survivor, dt: number, near: boolean, yard: Yard): Chore | null {
+    const c = CHORES[s.id][who.chore];
+    const slide = (to: { x: number; z: number }) => {
+      const d = Math.hypot(to.x - who.x, to.z - who.z);
+      const go = Math.min(d, 0.9 * dt);
+      if (d > 0.01) { who.x += ((to.x - who.x) / d) * go; who.z += ((to.z - who.z) / d) * go; }
+      return d - go < 0.03;
+    };
+    const turn = (yaw: number, k = 5) => { who.yaw += Math.atan2(Math.sin(yaw - who.yaw), Math.cos(yaw - who.yaw)) * Math.min(1, dt * k); };
+    if (who.seat === 'sale') {
+      if (slide(CHORES[s.id][who.chore].from!)) { who.seat = 'no'; who.chore = nextChore(s.id, who.chore, yard.zones); }
+      return null;
+    }
+    if (who.seat === 'entra') {
+      turn(c.yaw, 7);
+      if (slide(c)) who.seat = 'puesto';
+      return null;
+    }
+    const goal = c.from ?? c;
+    const there = who.seat === 'puesto' || Math.hypot(goal.x - who.x, goal.z - who.z) < 0.12;
+    if (!there) {
+      // Si se le acerca alguien a mitad de camino, se detiene a atenderlo.
+      if (near || yard.alarm) return null;
+      const res = yard.walk(who, goal, `oficio_${s.id}${who.chore}`, 1.35 * dt);
+      const stuck = Math.hypot(res.x - who.x, res.z - who.z) < 0.2 * dt;
+      who.x = res.x;
+      who.z = res.z;
+      turn(res.yaw, 8);
+      // Trancado: mejor buscar otro oficio que empujar la pared.
+      if (stuck && (who.left += dt) > 2.5) { who.left = 0; who.chore = nextChore(s.id, who.chore, yard.zones); }
+      return null;
+    }
+    if (c.from && who.seat === 'no') { who.seat = 'entra'; return null; }
+    if (!near || c.clip.startsWith('Sitting')) turn(c.yaw);
+    who.left += dt;
+    if (who.left > c.secs && !near && !yard.alarm) {
+      who.left = 0;
+      const next = nextChore(s.id, who.chore, yard.zones);
+      const same = CHORES[s.id][next];
+      if (c.from && !(same.x === c.x && same.z === c.z)) who.seat = 'sale';
+      else who.chore = next;
+    }
+    return c;
+  }
+
   /** Devuelve si alguien cambió de lugar. */
-  update(dt: number, time: number, px: number, pz: number, done: ReadonlySet<string>): boolean {
+  update(dt: number, time: number, px: number, pz: number, done: ReadonlySet<string>, yard: Yard): boolean {
     let moved = false;
     for (const s of SURVIVORS) {
       if (this.leaving.has(s.id) && Math.hypot(s.at.x - px, s.at.z - pz) > 26) { this.leaving.delete(s.id); moved = true; }
-      const at = whereIs(s, this.district, done, this.leaving);
+      const home = this.settled(s, done);
+      const at = this.place(s, done);
       const far = at ? Math.hypot(at.x - px, at.z - pz) : Infinity;
       let who = this.cast.get(s.id);
       if (far > SEEN || !at) { if (who) who.root.visible = false; continue; }
       if (!who) {
-        who = { avatar: null, root: new THREE.Group(), yaw: at.yaw };
+        const post = whereIs(s, this.district, done, this.leaving)!;
+        who = { avatar: null, root: new THREE.Group(), yaw: post.yaw, x: post.x, z: post.z, chore: nextChore(s.id, -1, yard.zones), left: 0, seat: 'no', tools: new Map() };
         this.cast.set(s.id, who);
         who.root.add(ring());
         this.group.add(who.root);
@@ -53,13 +137,31 @@ export class People {
         }).catch((err) => console.warn(`No se pudo cargar a ${s.name}`, err));
       }
       who.root.visible = true;
-      who.root.position.set(at.x, at.y ?? 0, at.z);
-      const want = far < 5 ? Math.atan2(px - at.x, pz - at.z) : at.yaw;
-      who.yaw += Math.atan2(Math.sin(want - who.yaw), Math.cos(want - who.yaw)) * Math.min(1, dt * 4);
+      const talking = yard.talking === s.name;
+      const near = far < 2.4 || talking;
+      const from = { x: who.x, z: who.z };
+      const chore = home ? this.work(who, s, dt, near, yard) : null;
+      if (!home) { const post = whereIs(s, this.district, done, this.leaving)!; who.x = post.x; who.z = post.z; }
+      who.root.position.set(who.x, at.y ?? 0, who.z);
+      const seated = who.seat !== 'no' && CHORES[s.id][who.chore].clip.startsWith('Sitting');
+      // De pie atiende a quien se le acerca; sentado sigue en lo suyo.
+      if (!seated && (home ? near : true)) {
+        const want = home || far < 5 ? Math.atan2(px - who.x, pz - who.z) : whereIs(s, this.district, done, this.leaving)!.yaw;
+        who.yaw += Math.atan2(Math.sin(want - who.yaw), Math.cos(want - who.yaw)) * Math.min(1, dt * 4);
+      }
+      const busy = chore && !yard.alarm && (!near || seated) ? chore : null;
+      const doing = talking ? (seated ? 'Sitting_Talking_Loop' : 'Idle_Talking_Loop') : busy?.clip ?? null;
+      for (const [k, t] of who.tools) t.visible = k === busy?.tool && !talking;
+      if (busy?.tool && who.avatar && !who.tools.has(busy.tool)) {
+        const t = TOOLS[busy.tool]();
+        who.tools.set(busy.tool, t);
+        who.avatar.wield(t);
+      }
+      const moved2 = home && dt > 0 && !seated ? { vx: (who.x - from.x) / dt, vz: (who.z - from.z) / dt } : { vx: 0, vz: 0 };
       who.root.rotation.y = who.yaw;
       who.root.children[0].visible = !done.has(`sob_${s.id}`);
       who.avatar?.setFar(far > 18);
-      who.avatar?.update(dt, { ...STANDING, yaw: who.yaw, gunDir: { x: Math.sin(who.yaw), y: 0, z: Math.cos(who.yaw) } });
+      who.avatar?.update(dt, { ...STANDING, ...moved2, yaw: who.yaw, doing, crouching: home && yard.alarm && !seated, gunDir: { x: Math.sin(who.yaw), y: 0, z: Math.cos(who.yaw) } });
     }
     for (const [id, t] of this.things) {
       const on = done.has(id);
@@ -73,6 +175,7 @@ export class People {
 
   private clear() {
     for (const c of this.cast.values()) {
+      for (const t of c.tools.values()) t.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose(); });
       c.avatar?.dispose();
       c.root.removeFromParent();
       const aro = c.root.children[0] as THREE.Mesh;
@@ -93,6 +196,30 @@ export class People {
     this.group.removeFromParent();
   }
 }
+
+/** Herramientas de mano: el eje Z sale del puño por el lado del pulgar. */
+const grip = (parts: Array<[THREE.BufferGeometry, string, number, number, number, number?]>) => {
+  const g = new THREE.Group();
+  for (const [geo, color, x, y, z, metal] of parts) {
+    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: metal ? 0.45 : 0.85, metalness: metal ?? 0 }));
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    g.add(m);
+  }
+  return g;
+};
+const stick = (r: number, long: number) => new THREE.CylinderGeometry(r, r, long, 8).rotateX(Math.PI / 2);
+const TOOLS: Record<NonNullable<Chore['tool']>, () => THREE.Group> = {
+  hacha: () => grip([[stick(0.017, 0.72), '#8a6238', 0, 0, 0.22], [new THREE.BoxGeometry(0.03, 0.17, 0.12), '#8f979a', 0, -0.05, 0.53, 0.7]]),
+  martillo: () => grip([[stick(0.014, 0.3), '#8a6238', 0, 0, 0.1], [new THREE.BoxGeometry(0.04, 0.13, 0.045), '#5f676a', 0, 0, 0.25, 0.7]]),
+  cucharon: () => grip([[stick(0.011, 0.5), '#8a6238', 0, 0, 0.2], [new THREE.SphereGeometry(0.045, 10, 8), '#8a6238', 0, 0, 0.46]]),
+  regadera: () => grip([
+    [new THREE.CylinderGeometry(0.11, 0.12, 0.22, 14), '#7d8583', 0, -0.2, 0, 0.6],
+    [new THREE.TorusGeometry(0.09, 0.012, 6, 14, Math.PI).rotateY(Math.PI / 2), '#7d8583', 0, -0.1, 0, 0.6],
+    [new THREE.CylinderGeometry(0.014, 0.022, 0.34, 8).rotateX(0.9).translate(0, 0.02, 0.24), '#7d8583', 0, -0.18, 0, 0.6],
+    [new THREE.CylinderGeometry(0.045, 0.02, 0.05, 10).rotateX(0.9).translate(0, 0.13, 0.38), '#7d8583', 0, -0.18, 0, 0.6],
+  ]),
+};
 
 function kit() {
   const mesh = new THREE.Group();

@@ -36,8 +36,6 @@ import {
   repairMeleeDurability,
   resolveCircleAABB,
   shouldDisarmOnHit,
-  swingContact,
-  swingPose,
 } from './rules';
 import type { BoxObstacle, InteractiveDoorDef } from './types';
 
@@ -245,14 +243,4 @@ test('hacha, ballesta, spore bomb crafting, Bogotá notes, ziplines, and new zon
   assert.ok(ZIPLINES.length >= 1 && ZIPLINES[0].startY > ZIPLINES[0].endY);
   assert.equal(getZoneName(31, -1, 0), 'Parque Santander Inundado');
   assert.equal(getZoneName(10.6, -15, 2.8), 'Azoteas de la Séptima');
-});
-
-
-test('el arma pega en el punto de contacto de cada golpe', () => {
-  for (const cooldown of [0.32, 0.56, 0.62]) {
-    const at = swingContact(cooldown);
-    assert.ok(at >= 0.11 && at < cooldown * 0.5);
-    [0.55, 0.45, 0.28].forEach((c, i) => assert.ok(Math.abs(swingPose(at, cooldown, i + 1) - c) < 1e-9));
-    assert.equal(swingPose(cooldown, cooldown, 1), 1);
-  }
 });

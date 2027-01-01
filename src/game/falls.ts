@@ -6,6 +6,8 @@ export interface Fall {
   yaw: number;
   /** 0..1: cambia la postura final para que no haya dos iguales. */
   seed: number;
+  /** Ya estaba de rodillas: cae desde ahí. */
+  low?: boolean;
 }
 
 /** El cuerpo cae hacia donde lo empuja el golpe. `dir`: sentido del golpe; `yaw`: hacia dónde miraba. */

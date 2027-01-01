@@ -229,6 +229,12 @@ class GameAudio {
     setTimeout(() => this.noise(0.13, 520 * v, 0.2, 'bandpass'), 22);
   }
 
+  /** Rasga la venda y le da vueltas al brazo. */
+  public clothRip() {
+    this.noise(0.16, 2600, 0.07, 'bandpass');
+    for (const t of [320, 560, 800]) setTimeout(() => this.noise(0.1, 1500, 0.035, 'bandpass'), t);
+  }
+
   /** El cuerpo llega al piso. */
   public bodyFall(heavy: boolean) {
     this.tone(heavy ? 62 : 88, 30, 0.16, 'sine', heavy ? 0.34 : 0.22);

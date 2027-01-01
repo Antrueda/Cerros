@@ -8,6 +8,7 @@ import { distant } from './distant';
 import { addGrime, addLife, buildHat, buildHelmet, buildOutfit, buildPack, buildQuiver, fabricMaterial, hatLine, sewOutfit, WOUNDS, woundable } from './wardrobe';
 import type { Fall } from './falls';
 import { GRAB, MANTLE, type ParkourMove } from './parkour';
+import { finisherPose, type Finisher, type Shamble, type Swing } from './combat';
 import type { CharacterProfile, WeaponId } from './types';
 
 /** Lo que el motor le cuenta al personaje en cada fotograma. */
@@ -28,8 +29,21 @@ export interface AvatarState {
   /** 0..1 mientras dura la acción; null si no ocurre. */
   reload: number | null;
   melee: number | null;
-  meleeStep: number;
-  execution: number | null;
+  /** El golpe en curso; `melee` es entonces el punto de su clip. */
+  swing?: Swing | null;
+  /** Remate en curso: segundos desde que empezó y cuello de la víctima (mundo). */
+  finish?: { f: Finisher; t: number; neck: { x: number; y: number; z: number } } | null;
+  /** Lo están rematando: cuánto lleva la pose (0..1). */
+  victim?: { kind: Finisher['victim']; t: number } | null;
+  /** Paso corto para esquivar: avance de 0 a 1 y hacia dónde (mundo). */
+  step?: { t: number; x: number; z: number } | null;
+  /** Algo que se hace con las manos sin dejar de moverse: avance de 0 a 1 y, al recoger, dónde está (mundo). */
+  act?: { kind: 'recoger' | 'curar' | 'lanzar'; t: number; at?: { x: number; y: number; z: number } } | null;
+  /** Andar propio de un infectado, y tropezón en curso (0..1). */
+  shamble?: Shamble;
+  stumble?: number | null;
+  /** Oficio de quien está en el refugio: clip que repite mientras no camina. */
+  doing?: string | null;
   /** Salto o subida en curso, con su avance de 0 a 1. */
   vault: (ParkourMove & { t: number }) | null;
   /** En el aire: velocidad hacia arriba, si venía corriendo y el borde al que quiere llegar. */
@@ -69,7 +83,7 @@ export interface AvatarState {
 /** De pie y sin hacer nada; los demás personajes solo cambian lo que usan. */
 export const STANDING: AvatarState = {
   weapon: 'machete', vx: 0, vz: 0, yaw: 0, grounded: true, crouching: false, sprinting: false, guarding: false, dead: false,
-  gunDir: { x: 0, y: 0, z: 1 }, gunRaised: false, reload: null, melee: null, meleeStep: 1, execution: null, vault: null,
+  gunDir: { x: 0, y: 0, z: 1 }, gunRaised: false, reload: null, melee: null, vault: null,
   slide: null, wallRunSide: 0, zipline: null, roll: false, rollYaw: 0,
 };
 
@@ -479,7 +493,6 @@ function dress(
   for (const p of soup.pos) if (p.y > m.waist + 0.1 && p.y < m.neck[1] - 0.05 && Math.abs(p.x) < 0.1) back = Math.max(back, -p.z);
   const depth = back + (profile.outfit.outer === 'ninguna' ? 0.01 : 0.022);
   attach('spine_03', buildPack(m, depth));
-  if (look) return owned;
   // Fundas: el eje Z de cada una es el largo del arma.
   const holster = (name: string, bone: string, at: [number, number, number], along: [number, number, number], up: [number, number, number]) => {
     const g = new THREE.Group();
@@ -495,6 +508,7 @@ function dress(
   for (const p of soup.pos) if (Math.abs(p.y - m.crotch) < 0.06 && Math.abs(p.x) < 0.3) hip = Math.max(hip, Math.abs(p.x));
   const mid = (m.waist + m.neck[1]) / 2;
   holster('larga', 'spine_03', [-0.185, mid - 0.16, -depth - 0.02], [-0.08, 1, -0.24], [0, 0, -1]);
+  if (look) return owned;
   holster('arco', 'spine_03', [-0.185, mid - 0.06, -depth - 0.05], [-1, 0, 0], [0, 1, 0]);
   // La de golpe va en el cinturón, a la izquierda: la derecha la alcanza cruzando por delante.
   holster('golpe', 'pelvis', [hip + 0.045, m.crotch + 0.17, 0.09], [0.12, -0.74, -0.66], [1, 0, 0]);
@@ -721,6 +735,14 @@ export class PlayerAvatar {
   private slideExit = 1;
   private before = { x: 0, z: 0 };
   private tilt = { ahead: 0, side: 0 };
+  /** Cuánto lleva guardada el arma, a dos manos, con la punta al frente, y tropezando. */
+  private away = 0;
+  private twoHands = 0;
+  private thrust = 0;
+  private trip = 0;
+  /** Del 0 al 1: la pierna buena va en el aire y el peso cae en la mala. */
+  private hobble = 0;
+  private bandage: THREE.Mesh | null = null;
 
   private scrub(layer: 'lower' | 'upper', name: string, t: number, from = 0, to = 1) {
     const action = this.play(layer, name, 0.08, 0);
@@ -744,7 +766,9 @@ export class PlayerAvatar {
       const f = s.fall;
       if (f?.kind === 'bruces') {
         const t = Math.min(1, this.fallT / 0.55);
-        both((l) => this.scrub(l, 'Roll', t * t, 0, 0.19));
+        // De rodillas no hay vuelo: el cuerpo va derecho al piso.
+        if (f.low) both((l) => { const a = this.play(l, 'Roll', 0.42, 0); a.time = a.getClip().duration * 0.19; });
+        else both((l) => this.scrub(l, 'Roll', t * t, 0, 0.19));
       } else {
         both((l) => {
           const a = this.play(l, f?.kind === 'vuela' ? 'Hit_Knockback' : 'Death01', 0.1, f?.kind === 'vuela' ? 1.15 : 0.95 + (f?.seed ?? 0.5) * 0.35);
@@ -753,6 +777,17 @@ export class PlayerAvatar {
         });
       }
       if (f) yaw = f.yaw - s.yaw;
+      gunGoal = 0;
+    } else if (s.victim) {
+      const { kind, t } = s.victim;
+      if (kind === 'rodillas') both((l) => this.scrub(l, 'Fixing_Kneeling', Math.min(1, t * 1.6), 0, 0.17));
+      else if (kind === 'ahogado') both((l) => this.scrub(l, 'Idle_Shield_Break', Math.min(1, t * 2), 0, 0.34 + 0.05 * Math.sin(this.clock * 17)));
+      else both((l) => this.scrub(l, 'Hit_Chest', Math.min(1, t * 2.5), 0, 0.45));
+      gunGoal = 0;
+    } else if (s.finish) {
+      const { clip, at } = finisherPose(s.finish.f, s.finish.t);
+      yaw = s.finish.f.turn ?? 0;
+      both((l) => this.scrub(l, clip, at));
       gunGoal = 0;
     } else if (s.recoil != null) {
       const p = s.recoil;
@@ -769,7 +804,8 @@ export class PlayerAvatar {
     } else if (s.infected) {
       const speed = Math.hypot(s.vx, s.vz);
       const pace = speed < 0.3 ? 'Zombie_Idle_Loop' : speed < 2.7 ? 'Zombie_Walk_Fwd_Loop' : 'Jog_Fwd_Loop';
-      const rate = CLIP_SPEED[pace] ? THREE.MathUtils.clamp(speed / CLIP_SPEED[pace], 0.5, 2.2) : 1;
+      // Sale rápido de la pierna mala y se demora en la buena.
+      const rate = CLIP_SPEED[pace] ? THREE.MathUtils.clamp(speed / CLIP_SPEED[pace], 0.5, 2.2) * (1 + 0.55 * this.hobble) : 1;
       if (s.melee !== null) this.scrub('upper', 'Zombie_Scratch', s.melee);
       // Corren con las piernas de cualquiera, pero el torso sigue siendo el de un infectado.
       else this.play('upper', speed < 0.3 ? 'Zombie_Idle_Loop' : 'Zombie_Walk_Fwd_Loop', 0.2, speed < 2.7 ? rate : 1.6);
@@ -790,6 +826,8 @@ export class PlayerAvatar {
       if (!s.gunRaised) gunGoal = 0;
     } else if (this.slideExit < 1 && s.grounded && !s.crouching) {
       both((l) => this.scrub(l, 'Slide_Exit', this.slideExit, 0.35, 0.98));
+    } else if (s.step) {
+      both((l) => this.play(l, ranged ? 'Pistol_Idle_Loop' : 'Sword_Idle', 0.06));
     } else if (s.zipline) {
       both((l) => this.play(l, 'Idle_Loop', 0.15));
       gunGoal = 0;
@@ -803,6 +841,9 @@ export class PlayerAvatar {
         const a = this.play(l, 'Fixing_Kneeling', 0.3);
         if (a.time < 0.8 || a.time > 4.1) a.time = 0.8;
       });
+      gunGoal = 0;
+    } else if (s.doing && Math.hypot(s.vx, s.vz) < 0.3) {
+      both((l) => this.play(l, s.doing!, 0.45));
       gunGoal = 0;
     } else if (s.windup) {
       both((l) => this.scrub(l, 'Jump_Start', 0));
@@ -825,13 +866,21 @@ export class PlayerAvatar {
       both((l) => this.scrub(l, 'Jump_Land', s.land!.t, s.land!.hard ? 0.08 : 0.34, 0.62));
     } else {
       const still = gait.clip.includes('Idle');
-      this.play('lower', gait.clip, 0.16, gait.timeScale);
+      // Las piernas entran en el golpe si está quieto: poner antes el reposo reiniciaría la mezcla en cada cuadro.
+      const planted = still && !s.crouching;
+      const swinging = Boolean(s.swing) && s.melee !== null;
+      if (!(swinging && (planted || s.swing!.whole)) && !(s.act?.kind === 'lanzar' && planted)) this.play('lower', gait.clip, 0.16, gait.timeScale);
       hipGoal = gait.hipYaw;
-      if (s.execution !== null || s.melee !== null) {
-        const t = (s.execution ?? s.melee)!;
-        const clip = s.execution !== null ? 'Sword_Attack' : s.meleeStep === 2 ? 'Sword_Regular_B' : s.meleeStep === 3 ? 'Sword_Attack' : 'Sword_Regular_A';
-        this.scrub('upper', clip, t);
-        if (still && !s.crouching) this.scrub('lower', clip, t);
+      if (s.swing && s.melee !== null) {
+        this.scrub('upper', s.swing.clip, s.melee);
+        yaw = s.swing.turn ?? 0;
+        if (planted || s.swing.whole) this.scrub('lower', s.swing.clip, s.melee);
+      } else if (s.act?.kind === 'lanzar') {
+        const t = s.act.t;
+        const at = t < 0.4 ? 0.06 + 0.24 * (t / 0.4) : 0.3 + 0.45 * ((t - 0.4) / 0.6);
+        this.scrub('upper', 'OverhandThrow', at);
+        if (planted) this.scrub('lower', 'OverhandThrow', at);
+        gunGoal = 0;
       } else if (s.guarding && !ranged) {
         this.scrub('upper', 'Sword_Block', 0.4);
       } else {
@@ -850,7 +899,7 @@ export class PlayerAvatar {
     this.stride = damp(this.stride, gait.stride, 10, dt);
     this.leftHold = damp(this.leftHold, s.swap || (s.weapon === 'pistol' && !s.gunRaised && Math.hypot(s.vx, s.vz) > 3) ? 0 : 1, 14, dt);
     this.lean = damp(this.lean, lean, 12, dt);
-    this.bodyYaw = s.dead && s.fall ? damp(this.bodyYaw, Math.atan2(Math.sin(yaw), Math.cos(yaw)), 9, dt) : s.roll ? Math.atan2(Math.sin(yaw), Math.cos(yaw)) : damp(this.bodyYaw, 0, 12, dt);
+    this.bodyYaw = s.dead && s.fall ? damp(this.bodyYaw, Math.atan2(Math.sin(yaw), Math.cos(yaw)), 9, dt) : s.roll ? Math.atan2(Math.sin(yaw), Math.cos(yaw)) : damp(this.bodyYaw, yaw, 16, dt);
     this.clock += dt;
     this.sway(s, dt);
     this.root.rotation.set(0, this.bodyYaw, this.lean + this.tilt.side);
@@ -858,7 +907,8 @@ export class PlayerAvatar {
     this.root.position.x = this.lean * 0.7;
     // En la tirolesa el cuerpo es un péndulo que cuelga de la barra.
     const swing = this.swing = s.zipline ? s.zipline.swing : damp(this.swing, 0, 12, dt);
-    this.root.rotation.x = swing + this.tilt.ahead;
+    this.trip = s.stumble != null ? Math.sin(Math.min(1, s.stumble) * Math.PI) : damp(this.trip, 0, 12, dt);
+    this.root.rotation.x = swing + this.tilt.ahead + this.trip * 0.3;
     this.root.position.y = ZIP_REACH * this.height * (1 - Math.cos(swing)) + this.footLift.hip;
     this.root.position.z = -ZIP_REACH * this.height * Math.sin(swing);
     this.root.updateWorldMatrix(true, true);
@@ -870,7 +920,9 @@ export class PlayerAvatar {
       rotateWorld(B.spine_01, _q.setFromAxisAngle(UP, -this.hipYaw));
     }
 
-    const afoot = s.grounded && !s.dead && !s.roll && s.slide === null && !s.zipline && s.vault === null && s.wallRunSide === 0;
+    const afoot = s.grounded && !s.dead && !s.roll && s.slide === null && !s.zipline && s.vault === null && s.wallRunSide === 0 && !s.step;
+    if (s.shamble && s.ground && afoot && !s.vault && !s.victim && s.recoil == null) this.shuffle(s.shamble, Math.hypot(s.vx, s.vz), dt);
+    if (s.step && !s.dead) this.sidestep(s.step);
     this.plantFeet(afoot ? s.ground : undefined, dt);
     if (afoot && s.slope) {
       // Al subir el pecho va adelante; al bajar, un poco atrás.
@@ -882,6 +934,9 @@ export class PlayerAvatar {
     this.dip = damp(this.dip, afoot && Math.hypot(s.vx, s.vz) >= 1 ? soft : 0, 20, dt);
     if (this.dip > 0.004) this.sink(this.dip);
     if (s.air && !s.dead) this.fly(s.air);
+    if (this.trip > 0.02) this.stagger(this.trip);
+    const act = s.dead || s.finish || s.vault || s.zipline || s.roll ? null : s.act ?? null;
+    if (act?.kind === 'recoger') this.stoop(act, s.grounded && !s.crouching && Math.hypot(s.vx, s.vz) < 1);
 
     if (s.dead && s.fall) this.settle(s.fall);
 
@@ -896,27 +951,36 @@ export class PlayerAvatar {
     this.gunDir.lerp(_a.set(s.gunDir.x, s.gunDir.y, s.gunDir.z), 1 - Math.exp(-(s.gunRaised ? 40 : 12) * dt)).normalize();
     // Antes de colocar el arma, para que siga a la mano ya corregida.
     if (!s.infected) {
-      const open = s.vault !== null;
+      const open = s.vault !== null || this.away > 0.5;
       const armed = ranged && this.gunWeight > 0.3;
       const free = s.wallRunSide < 0 || !armed || this.leftHold < 0.4;
       this.curl('r', s.zipline ? this.hand('r', 'barra') : open ? null : armed ? this.hand('r', s.weapon, ranged.right) : this.hand('r', 'golpe'), dt);
-      this.curl('l', s.zipline ? this.hand('l', 'barra') : open || free ? null : this.hand('l', s.weapon, ranged!.left), dt);
+      this.curl('l', s.zipline ? this.hand('l', 'barra') : open ? null : this.twoHands > 0.5 ? this.hand('l', 'golpe') : free ? null : this.hand('l', s.weapon, ranged!.left), dt);
     }
     if (s.vault) this.climb(s.vault);
     else if (s.wallRunSide < 0) this.touchWall();
     if (s.land?.hard) this.handDown(s.land.t);
     if (!ranged) this.airArms(s, false, dt);
+    if (s.finish?.f.point) this.stab(s.finish);
+    this.twoHands = damp(this.twoHands, (s.swing && s.melee !== null ? s.swing.two : s.finish?.f.two) ? 1 : 0, 20, dt);
+    this.thrust = damp(this.thrust, (s.swing && s.melee !== null ? s.swing.point : s.finish?.f.point) ? 1 : 0, 24, dt);
     if (mount) {
       if (ranged && this.gunWeight > 0.02) this.holdGun(ranged, s, mount);
-      else if (s.kneel) this.stow(mount, s.weapon);
-      else this.holdMelee(mount, dt, s.melee !== null || s.execution !== null || s.guarding);
+      else this.holdMelee(mount, dt, s.melee !== null || Boolean(s.finish) || s.guarding);
+      if (s.finish) this.seize(s.finish, mount);
+      // Con las manos ocupadas el arma vuelve a su funda.
+      const busy = Boolean(s.kneel || s.doing || (act && act.kind !== 'recoger'));
+      this.away = dt > 0 ? damp(this.away, busy ? 1 : 0, 18, dt) : Number(busy);
+      if (this.away > 0.02) this.stow(mount, s.weapon, this.away);
       if (s.swap) this.swapWeapon(s.swap, s.weapon, mount);
       mount.visible = !s.zipline;
     }
     if (ranged) this.airArms(s, true, dt);
+    if (act?.kind === 'recoger') this.grabThing(act);
+    if (act?.kind === 'curar') this.wrapArm(act.t);
     if (s.zipline) this.hangFrom(s.zipline);
 
-    const free = !s.dead && s.stagger == null && s.recoil == null && !s.roll && s.vault === null && s.slide === null && !s.kneel;
+    const free = !s.dead && s.stagger == null && s.recoil == null && !s.roll && s.vault === null && s.slide === null && !s.kneel && !s.victim && !s.finish && !s.doing && !act && s.stumble == null;
     this.gaze = damp(this.gaze, free ? (s.infected ? 0.7 : 0.55 + 0.35 * this.aimBlend) : 0, 10, dt);
     if (this.gaze > 0.02) {
       // La cabeza mira al frente, o al blanco cuando apunta.
@@ -1008,16 +1072,211 @@ export class PlayerAvatar {
     this.turnHand(this.bones.hand_l, this.flatHand(fwd), w);
   }
 
-  /** El arma guardada en su funda. */
-  private stow(mount: THREE.Object3D, weapon: WeaponId) {
+  /** El arma va de la mano a su funda. */
+  private stow(mount: THREE.Object3D, weapon: WeaponId, k: number) {
     const home = this.holster(weapon === 'bow' ? 'arco' : weapon === 'pistol' ? 'corta' : GRIPS[weapon] ? 'larga' : 'golpe');
-    if (home) this.placeMount(mount, home.getWorldPosition(new THREE.Vector3()), home.getWorldQuaternion(new THREE.Quaternion()));
+    if (!home) return;
+    const pos = mount.getWorldPosition(new THREE.Vector3()).lerp(home.getWorldPosition(_a), k);
+    this.placeMount(mount, pos, mount.getWorldQuaternion(new THREE.Quaternion()).slerp(home.getWorldQuaternion(_q), k));
+  }
+
+  /** Paso corto: un pie busca piso hacia ese lado, el otro empuja y lo alcanza. El pecho sigue al frente. */
+  private sidestep({ t, x, z }: NonNullable<AvatarState['step']>) {
+    const B = this.bones;
+    const dir = new THREE.Vector3(x, 0, z).normalize();
+    const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(this.root.getWorldQuaternion(_q));
+    const feet = (['l', 'r'] as const).map((side) => ({ side, at: B[`foot_${side}`].getWorldPosition(new THREE.Vector3()), turn: B[`foot_${side}`].getWorldQuaternion(new THREE.Quaternion()) }));
+    const low = Math.sin(Math.PI * Math.min(1, t * 1.1));
+    this.root.position.y -= 0.17 * Math.max(0, low);
+    this.root.updateWorldMatrix(false, true);
+    const lead = feet[0].at.dot(dir) > feet[1].at.dot(dir) ? 'l' : 'r';
+    const arc = (a: number, b: number) => Math.sin(Math.PI * THREE.MathUtils.clamp((t - a) / (b - a), 0, 1));
+    for (const f of feet) {
+      const [ahead, up] = f.side === lead ? [0.42 * arc(0, 1), 0.13 * arc(0, 0.5)] : [-0.46 * arc(0, 0.85), 0.12 * arc(0.4, 1)];
+      this.reach('leg', f.side, f.at.addScaledVector(dir, ahead * this.height).addScaledVector(UP, up), fwd);
+      this.turnHand(B[`foot_${f.side}`], f.turn, 1);
+    }
+    _x.crossVectors(UP, dir);
+    rotateWorld(B.spine_01, new THREE.Quaternion().setFromAxisAngle(_x, 0.3 * Math.sin(Math.PI * 2 * Math.min(1, t))));
+  }
+
+  /** Cojera o pie arrastrado, con el cuerpo cargado hacia la pierna mala. */
+  private shuffle(g: Shamble, speed: number, dt: number) {
+    const B = this.bones;
+    const moving = THREE.MathUtils.smoothstep(speed, 0.3, 1.2);
+    const facing = this.root.getWorldQuaternion(new THREE.Quaternion());
+    const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(facing);
+    const side = g.side > 0 ? 'l' : 'r';
+    const other = g.side > 0 ? 'r' : 'l';
+    if (g.kind === 'cojo' || g.kind === 'arrastra') {
+      const drag = g.kind === 'arrastra';
+      const base = this.root.parent!.getWorldPosition(new THREE.Vector3()).y;
+      const hip = B.pelvis.getWorldPosition(new THREE.Vector3());
+      const bad = { at: B[`foot_${side}`].getWorldPosition(new THREE.Vector3()), turn: B[`foot_${side}`].getWorldQuaternion(new THREE.Quaternion()) };
+      const good = { at: B[`foot_${other}`].getWorldPosition(new THREE.Vector3()), turn: B[`foot_${other}`].getWorldQuaternion(new THREE.Quaternion()) };
+      const air = THREE.MathUtils.clamp((good.at.y - base - 0.11) / 0.16, 0, 1) * moving;
+      this.hobble = THREE.MathUtils.damp(this.hobble, air, 16, dt);
+      this.root.position.y -= (0.04 + 0.05 * this.hobble) * moving;
+      this.root.updateWorldMatrix(false, true);
+      // El pie malo casi no avanza ni se levanta, y queda torcido hacia afuera.
+      const along = (bad.at.x - hip.x) * fwd.x + (bad.at.z - hip.z) * fwd.z;
+      bad.at.addScaledVector(fwd, (along * (drag ? -0.72 : -0.45) - (drag ? 0.16 : 0.02)) * moving);
+      bad.at.y += (base + 0.1 - bad.at.y) * (drag ? 0.85 : 0.45) * moving;
+      bad.turn.premultiply(_q.setFromAxisAngle(UP, g.side * (drag ? 0.8 : 0.35) * moving));
+      this.reach('leg', other, good.at, fwd);
+      this.turnHand(B[`foot_${other}`], good.turn, 1);
+      this.reach('leg', side, bad.at, fwd.clone().addScaledVector(_a.set(1, 0, 0).applyQuaternion(facing), g.side * 0.4));
+      this.turnHand(B[`foot_${side}`], bad.turn, 1);
+      rotateWorld(B.spine_01, _q.setFromAxisAngle(fwd, -g.side * (0.1 + 0.2 * this.hobble) * moving));
+      rotateWorld(B.spine_03, _q.setFromAxisAngle(fwd, g.side * 0.12 * this.hobble));
+    } else if (g.kind === 'pesado') {
+      // Balancea los hombros con cada paso.
+      const lift = (B.foot_l.getWorldPosition(_a).y - B.foot_r.getWorldPosition(_b).y) * moving;
+      rotateWorld(B.spine_01, _q.setFromAxisAngle(fwd, THREE.MathUtils.clamp(lift, -0.25, 0.25) * 0.9));
+    }
+    // Cabeza caída a un lado y, en algunos, un brazo colgando.
+    rotateWorld(B.Head, _q.setFromAxisAngle(fwd, (g.seed - 0.5) * 0.8));
+    if (g.seed > 0.6 && g.kind !== 'pesado') {
+      const shoulder = B[`upperarm_${side}`].getWorldPosition(new THREE.Vector3());
+      const target = new THREE.Vector3(g.side * 0.12, -0.56, 0.04 + 0.1 * Math.sin(this.clock * 4 + g.seed * 9) * moving).multiplyScalar(this.height).applyQuaternion(facing).add(shoulder);
+      this.reach('arm', side, target, new THREE.Vector3(g.side * 0.3, 0, -1).applyQuaternion(facing), 0.85);
+    }
+  }
+
+  /** Pierde el pie: dobla la espalda y echa los brazos adelante. */
+  private stagger(w: number) {
+    const B = this.bones;
+    const facing = this.root.getWorldQuaternion(new THREE.Quaternion());
+    _x.set(1, 0, 0).applyQuaternion(facing);
+    for (const bone of [B.spine_01, B.spine_03]) rotateWorld(bone, _q.setFromAxisAngle(_x, 0.3 * w));
+    for (const side of ['l', 'r'] as const) {
+      const sx = side === 'l' ? 1 : -1;
+      const target = new THREE.Vector3(sx * 0.2, -0.28, 0.5).multiplyScalar(this.height).applyQuaternion(facing).add(B[`upperarm_${side}`].getWorldPosition(new THREE.Vector3()));
+      this.reach('arm', side, target, new THREE.Vector3(sx, -0.6, -0.3).applyQuaternion(facing), w * 0.9);
+    }
+  }
+
+  private bell(t: number) {
+    return THREE.MathUtils.smoothstep(t, 0, 0.4) * (1 - THREE.MathUtils.smoothstep(t, 0.55, 1));
+  }
+
+  /** Se inclina hacia lo que va a tomar, más cuanto más abajo está. */
+  private stoop({ t, at }: NonNullable<AvatarState['act']>, still: boolean) {
+    const need = THREE.MathUtils.clamp((1.05 * this.height - (at!.y - this.root.parent!.getWorldPosition(_a).y)) / 0.9, 0, 1) * this.bell(t);
+    if (still) this.sink(0.42 * need);
+    _x.set(1, 0, 0).applyQuaternion(this.root.getWorldQuaternion(_q));
+    for (const bone of [this.bones.spine_01, this.bones.spine_03]) rotateWorld(bone, _q.setFromAxisAngle(_x, (still ? 0.42 : 0.25) * need));
+  }
+
+  /** La izquierda alcanza lo que se recoge; la derecha no suelta el arma. */
+  private grabThing({ t, at }: NonNullable<AvatarState['act']>) {
+    const facing = this.root.getWorldQuaternion(new THREE.Quaternion());
+    const shoulder = this.bones.upperarm_l.getWorldPosition(new THREE.Vector3());
+    const goal = new THREE.Vector3(at!.x, at!.y, at!.z).sub(shoulder).clampLength(0, 0.56 * this.height).add(shoulder);
+    this.reach('arm', 'l', goal, new THREE.Vector3(1, -0.4, -0.6).applyQuaternion(facing), this.bell(t));
+  }
+
+  /** Se venda el antebrazo izquierdo: la derecha da vueltas alrededor. */
+  private wrapArm(t: number) {
+    const B = this.bones;
+    const w = THREE.MathUtils.smoothstep(t, 0, 0.16) * (1 - THREE.MathUtils.smoothstep(t, 0.86, 1));
+    const facing = this.root.getWorldQuaternion(new THREE.Quaternion());
+    const place = (v: [number, number, number], bone: string) => new THREE.Vector3(...v).multiplyScalar(this.height).applyQuaternion(facing).add(B[bone].getWorldPosition(new THREE.Vector3()));
+    this.reach('arm', 'l', place([-0.13, -0.2, 0.34], 'upperarm_l'), new THREE.Vector3(1, -0.7, 0).applyQuaternion(facing), w);
+    const elbow = B.lowerarm_l.getWorldPosition(new THREE.Vector3());
+    const along = B.hand_l.getWorldPosition(new THREE.Vector3()).sub(elbow);
+    const turn = t * Math.PI * 7;
+    const center = elbow.addScaledVector(along, 0.85 - 0.45 * t);
+    along.normalize();
+    _y.crossVectors(along, UP).normalize();
+    _z.crossVectors(_y, along);
+    center.addScaledVector(_y, Math.cos(turn) * 0.11).addScaledVector(_z, 0.02 + Math.sin(turn) * 0.11);
+    // La palma queda sobre el antebrazo y la muñeca un poco atrás.
+    center.addScaledVector(_a.set(-0.06, 0, -0.03).applyQuaternion(facing), 1);
+    this.reach('arm', 'r', center, new THREE.Vector3(-1, -0.6, 0).applyQuaternion(facing), w);
+    _x.set(1, 0, 0).applyQuaternion(facing);
+    rotateWorld(B.Head, _q.setFromAxisAngle(_x, 0.35 * w));
+  }
+
+  /** Venda puesta en el antebrazo izquierdo; `k` de 0 a 1 mientras se enrolla. */
+  setBandage(k: number) {
+    if (!this.bandage) {
+      if (k <= 0) return;
+      const arm = this.bones.lowerarm_l;
+      const long = this.bones.hand_l.position.length();
+      this.bandage = new THREE.Mesh(new THREE.CylinderGeometry(0.041, 0.049, long * 0.5, 14, 6, true), new THREE.MeshStandardMaterial({ color: '#d9d2bf', roughness: 0.95 }));
+      const ring = this.bandage.geometry.attributes.position;
+      // Vueltas de tela: unas más gruesas que otras.
+      for (let i = 0; i < ring.count; i++) { const f = Math.floor(i / 15) % 2 ? 1.07 : 1; ring.setX(i, ring.getX(i) * f); ring.setZ(i, ring.getZ(i) * f); }
+      this.bandage.geometry.computeVertexNormals();
+      this.bandage.quaternion.setFromUnitVectors(UP, _a.copy(this.bones.hand_l.position).normalize());
+      this.bandage.position.copy(this.bones.hand_l.position).multiplyScalar(0.62);
+      this.bandage.castShadow = true;
+      arm.add(this.bandage);
+      this.owned.push(this.bandage.geometry, this.bandage.material as THREE.Material);
+    }
+    this.bandage.visible = k > 0;
+    this.bandage.scale.y = Math.max(0.05, Math.min(1, k));
+  }
+
+  /** Algo que lleva en la mano derecha quien está en el refugio. */
+  carry(thing: THREE.Object3D) {
+    this.bones.hand_r.add(thing);
+  }
+
+  /** Una herramienta bien agarrada: su eje Z sale del puño por el lado del pulgar. */
+  wield(tool: THREE.Object3D) {
+    const { offset, turn } = this.hand('r', 'golpe');
+    tool.quaternion.copy(turn).invert();
+    tool.position.copy(offset).negate().applyQuaternion(tool.quaternion);
+    this.carry(tool);
+  }
+
+  /** Centro del cuello, para sujetarlo. */
+  neck(out: THREE.Vector3): THREE.Vector3 {
+    return out.set(0, 0.02, 0.02).applyMatrix4(this.bones.neck_01.matrixWorld);
+  }
+
+  /** La mano del arma va de la cadera a la barriga o a la espalda, y vuelve. */
+  private stab({ f, t, neck }: NonNullable<AvatarState['finish']>) {
+    const facing = this.root.getWorldQuaternion(new THREE.Quaternion());
+    const w = THREE.MathUtils.smoothstep(t, 0, 0.12) * (1 - THREE.MathUtils.smoothstep(t, f.kill + 0.05, f.kill + 0.3));
+    const deep = THREE.MathUtils.smoothstep(t, f.hit - 0.1, f.hit) * (1 - THREE.MathUtils.smoothstep(t, f.kill - 0.12, f.kill + 0.05));
+    const goal = new THREE.Vector3(-0.1, -0.4, f.hold === 'cuello' ? -0.32 : -0.36).applyQuaternion(facing);
+    goal.add(_a.set(-0.06, 0, -0.26 * (1 - deep)).applyQuaternion(facing)).add(_a.set(neck.x, neck.y, neck.z));
+    this.reach('arm', 'r', goal, new THREE.Vector3(-0.9, -0.5, -0.5).applyQuaternion(facing), w);
+  }
+
+  /** Durante el remate, la izquierda sujeta a la víctima o las dos manos le aprietan el arma contra el cuello. */
+  private seize({ f, t, neck }: NonNullable<AvatarState['finish']>, mount: THREE.Object3D) {
+    const B = this.bones;
+    const facing = this.root.getWorldQuaternion(new THREE.Quaternion());
+    const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(facing);
+    const left = new THREE.Vector3(1, 0, 0).applyQuaternion(facing);
+    const at = new THREE.Vector3(neck.x, neck.y, neck.z);
+    const w = THREE.MathUtils.smoothstep(t, 0.02, 0.2) * (1 - THREE.MathUtils.smoothstep(t, f.kill, f.kill + 0.2));
+    if (w < 0.01) return;
+    if (f.choke) {
+      const pull = THREE.MathUtils.smoothstep(t, 0.2, 0.6);
+      const mid = at.addScaledVector(fwd, 0.1 - 0.03 * pull).addScaledVector(UP, -0.02);
+      const q = new THREE.Quaternion().setFromRotationMatrix(_m.makeBasis(fwd.clone().negate(), UP, left));
+      const from = mount.getWorldPosition(new THREE.Vector3()).lerp(mid.clone().addScaledVector(left, -0.24), w);
+      this.placeMount(mount, from, mount.getWorldQuaternion(new THREE.Quaternion()).slerp(q, w));
+      for (const side of ['r', 'l'] as const) {
+        const sx = side === 'l' ? 1 : -1;
+        this.reach('arm', side, mid.clone().addScaledVector(left, sx * 0.2).addScaledVector(fwd, -0.06), left.clone().multiplyScalar(sx).addScaledVector(UP, -0.5), w);
+      }
+      return;
+    }
+    if (f.hold === 'hombro') this.reach('arm', 'l', at.addScaledVector(left, 0.13).addScaledVector(fwd, -0.07), left.clone().addScaledVector(UP, -0.7), w);
+    // El brazo pasa por delante del cuello y la mano queda del otro lado.
+    else if (f.hold === 'cuello') this.reach('arm', 'l', at.addScaledVector(left, -0.1).addScaledVector(fwd, 0.13), left.clone().addScaledVector(fwd, 0.5), w);
   }
 
   /** Postura final de un cuerpo: brazos, piernas y cabeza distintos en cada caída, y apoyado en el piso. */
   private settle(f: Fall) {
     const B = this.bones;
-    const k = THREE.MathUtils.smoothstep(this.fallT, 0.35, 1.1);
+    const k = f.low ? THREE.MathUtils.smoothstep(this.fallT, 0, 0.4) : THREE.MathUtils.smoothstep(this.fallT, 0.35, 1.1);
     const r = (n: number) => Math.sin(f.seed * 97 + n * 2.4);
     const turn = (bone: THREE.Object3D, axis: THREE.Vector3, a: number) => rotateWorld(bone, new THREE.Quaternion().setFromAxisAngle(axis, a * k));
     // Girar sobre el eje vertical no despega nada del piso.
@@ -1070,9 +1329,43 @@ export class PlayerAvatar {
     hand.quaternion.multiply(_q.setFromAxisAngle(_x.set(1, 0, 0), this.bladeTilt + 0.25));
     hand.updateWorldMatrix(false, true);
     const { offset, turn } = this.hand('r', 'golpe');
+    if (this.thrust > 0.02) {
+      // La punta al frente, un poco hacia arriba.
+      const facing = this.root.getWorldQuaternion(new THREE.Quaternion());
+      _z.set(0.12, 0.1, 1).normalize().applyQuaternion(facing);
+      _x.crossVectors(UP, _z).normalize();
+      _y.crossVectors(_z, _x);
+      const goal = new THREE.Quaternion().setFromRotationMatrix(_m.makeBasis(_x, _y, _z)).multiply(_q.setFromAxisAngle(_x.set(1, 0, 0), 0.12)).multiply(turn);
+      this.turnHand(hand, goal, this.thrust);
+    }
     const q = hand.getWorldQuaternion(new THREE.Quaternion()).multiply(turn.clone().invert());
     _a.copy(offset).multiplyScalar(-this.height).applyQuaternion(q).add(hand.getWorldPosition(_b));
-    this.placeMount(mount, _a, q.multiply(_q.setFromAxisAngle(_x.set(1, 0, 0), -0.12)));
+    const k = this.twoHands;
+    const palm = q.clone();
+    const L = this.hand('l', 'golpe');
+    if (k > 0.03) {
+      // Si la izquierda no llega al mango, las dos manos se acercan al pecho.
+      _b.copy(L.offset).multiplyScalar(this.height).applyQuaternion(palm).add(_a);
+      const away = this.bones.upperarm_l.getWorldPosition(new THREE.Vector3()).sub(_b);
+      const excess = (away.length() - 0.5 * this.height) * k;
+      if (excess > 0) {
+        const pull = away.setLength(excess);
+        const turned = hand.getWorldQuaternion(new THREE.Quaternion());
+        this.reach('arm', 'r', hand.getWorldPosition(new THREE.Vector3()).add(pull), new THREE.Vector3(-0.8, -0.8, -0.3).applyQuaternion(this.root.getWorldQuaternion(_q2)));
+        this.turnHand(hand, turned, 1);
+        _a.add(pull);
+      }
+    }
+    q.multiply(_q.setFromAxisAngle(_x.set(1, 0, 0), -0.12));
+    // A dos manos la derecha sube por el mango y la izquierda toma la punta de abajo.
+    _a.addScaledVector(_z.set(0, 0, 1).applyQuaternion(q), 0.12 * k);
+    this.placeMount(mount, _a, q);
+    if (k < 0.03) return;
+    const wrist = L.offset.clone().multiplyScalar(this.height).applyQuaternion(palm).add(_a).addScaledVector(_z, 0.01);
+    const far = this.bones.upperarm_l.getWorldPosition(_b).distanceTo(wrist) / this.height;
+    const w = k * (1 - THREE.MathUtils.smoothstep(far, 0.58, 0.72));
+    this.reach('arm', 'l', wrist, new THREE.Vector3(0.7, -1, -0.2).applyQuaternion(this.root.getWorldQuaternion(_q2)), w);
+    this.turnHand(this.bones.hand_l, palm.multiply(L.turn), w);
   }
 
   private holdGun(grip: GunGrip, s: AvatarState, mount: THREE.Object3D) {
