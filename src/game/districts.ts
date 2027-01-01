@@ -85,10 +85,10 @@ export interface District {
   /** Los que acuden a la cima cuando suena el teleférico; se juntan donde está el primero. */
   crowd?: Array<[EnemyType, number, number]>;
   flares: Array<[number, number]>;
-  /** Lo que cuida Mateo cuando se le pide quedarse. */
+  /** Por dónde llega Mateo cuando se le llama, y por dónde se va. En el centro, su puesto junto al portón. */
   guard: { x: number; z: number };
-  /** Dónde fabricar, además del banco del refugio. */
-  bench: { x: number; z: number };
+  /** Mesas de trabajo, además del banco del refugio: el punto desde donde se usan. */
+  benches: Array<{ x: number; z: number; y?: number }>;
   tunnel: Bounds | null;
   water: Bounds | null;
   zoneAt: (x: number, z: number, y: number) => string;
@@ -103,11 +103,12 @@ const row = (from: number, to: number, step: number) => {
 const notesOf = (id: DistrictId) => STORY_NOTES.filter((n) => (n.district ?? 'centro') === id);
 const zipsOf = (id: DistrictId) => ZIPLINES.filter((z) => (z.district ?? 'centro') === id);
 const EAST = Math.PI / 2;
+const table = (id: string, x: number, z: number, y = 0, turned = false): BoxObstacle => ({ id, x, z, w: turned ? 1.1 : 2.6, d: turned ? 2.6 : 1.1, h: 0.98, y, kind: 'workbench' });
 
 const CENTRO: District = {
   id: 'centro',
   name: 'Centro',
-  obstacles: [...centro.WORLD_OBSTACLES, ...GROWN_OBSTACLES],
+  obstacles: [...centro.WORLD_OBSTACLES, ...GROWN_OBSTACLES, table('mesa_gal_taller', -37.5, 14.5), table('tea_mesa', 64, 58.5)],
   doors: [...centro.INTERACTIVE_DOORS, ...GROWN_DOORS],
   interiors: [...centro.INTERIOR_FLOORS, ...GROWN_INTERIORS],
   electric: centro.ELECTRIC_HAZARDS,
@@ -120,8 +121,8 @@ const CENTRO: District = {
   residents: [['errante', -3.85, -7.4], ['errante', 7.2, -7.5], ['chasqueador', -19, -18.5], ['saqueador', 14, -21.4], ...GROWN_RESIDENTS],
   ambush: [['errante', 10, -8], ['chasqueador', -11, -12]],
   flares: [[2.5, -8], [-7.5, -8], [2.5, -17], [-7.5, -15], ...GROWN_FLARES],
-  guard: { x: centro.SHELTER_GATE.x - 2.6, z: centro.SHELTER_GATE.z + 2.2 },
-  bench: { x: 21, z: -3 },
+  guard: { x: centro.SHELTER_GATE.x - 2, z: centro.SHELTER_GATE.z + 0.9 },
+  benches: [{ x: 21, z: -3 }, { x: -37.5, z: 13.1 }, { x: 64, z: 59.9 }],
   tunnel: centro.TUNNEL_BOUNDS,
   water: centro.FLOODED_PARK_BOUNDS,
   zoneAt: (x, z, y) => grownZone(x, z, y) ?? getZoneName(x, z, y),
@@ -287,7 +288,7 @@ function chapineroZone(x: number, z: number, y: number): string {
 const CHAPINERO: District = {
   id: 'chapinero',
   name: 'Chapinero',
-  obstacles: CHAPINERO_OBSTACLES,
+  obstacles: [...CHAPINERO_OBSTACLES, table('chap_mesa_gal', -56, 11.5, 0, true), table('chap_mesa_clau', -26, -60.5)],
   doors: [
     { id: 'door_libreria', hingeX: -8.8, hingeZ: 10, w: 0.22, d: 2, h: 2.55, orientation: 'ns', openDir: -1, label: 'Puerta de la librería' },
   ],
@@ -339,7 +340,7 @@ const CHAPINERO: District = {
   ambush: [['errante', -22, 18], ['errante', 21.6, 10.4], ['chasqueador', 0, -13]],
   flares: [[0.4, -12.4], [-20.6, -9], [22.8, 9], [-28, -8], [-44.6, 0], [47, 0]],
   guard: { x: 2.6, z: 31 },
-  bench: { x: 21, z: 24.1 },
+  benches: [{ x: 21, z: 24.1 }, { x: -57.4, z: 11.5 }, { x: -26, z: -59.1 }],
   tunnel: null,
   water: null,
   zoneAt: (x, z, y) => chapineroGrownZone(x, z, y) ?? chapineroZone(x, z, y),
@@ -477,7 +478,7 @@ function monserrateZone(x: number, z: number, y: number): string {
 const MONSERRATE: District = {
   id: 'monserrate',
   name: 'Monserrate',
-  obstacles: MONSERRATE_OBSTACLES,
+  obstacles: [...MONSERRATE_OBSTACLES, table('mon_mesa_est', -17.5, 46), table('mon_mesa_fun', 41, -21.4, 12, true)],
   doors: [],
   interiors: [
     { id: 'floor_estacion', x: -14, z: 41, w: 9, d: 9, y: 0.04, color: 0x77705f, ceilingY: 4.8, label: 'Estación del teleférico' },
@@ -520,7 +521,7 @@ const MONSERRATE: District = {
   flares: [[0, 44], [12, 12], [-14, 1], [12, -30.6], ...MON_FLARES],
   crowd: [['errante', -4, -39], ['errante', -2, -34.5], ['chasqueador', -8, -47.5], ['errante', -7, -43]],
   guard: { x: 2.6, z: 52.6 },
-  bench: { x: 11.6, z: -12.7 },
+  benches: [{ x: 11.6, z: -12.7, y: 9 }, { x: -17.5, z: 47.4 }, { x: 42.4, z: -21.4, y: 12 }],
   tunnel: null,
   water: null,
   zoneAt: (x, z, y) => monGrownZone(x, z, y) ?? monserrateZone(x, z, y),

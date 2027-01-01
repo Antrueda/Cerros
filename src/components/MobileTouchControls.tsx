@@ -95,13 +95,13 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = (p) => {
     ['trap', 'Trampa', hud.inventory.traps, TriangleAlert],
   ];
   const tools: Array<[string, typeof Flame, () => void, boolean?]> = [
-    ['Banco', Hammer, () => p.onOpen('crafting')],
+    ['Fabricar', Hammer, () => p.onOpen('crafting')],
     ['Habilidades', Sparkles, () => p.onOpen('skills')],
     ['Diario', BookOpen, () => p.onOpen('journal')],
     ['Construir', Box, p.onBuild],
     ['Linterna', Flashlight, p.onFlashlight, hud.flashlightOn],
     ['Escuchar', Ear, p.onListen, hud.listenMode],
-    [hud.ally.mode === 'follow' ? 'Mateo: vigilar' : 'Mateo: seguir', UserCheck, p.onAlly],
+    [hud.ally.mode === 'follow' ? 'Mateo: volver' : 'Llamar a Mateo', UserCheck, p.onAlly],
     [hud.muted ? 'Activar sonido' : 'Silenciar', hud.muted ? VolumeX : Volume2, p.onMute],
     ...(hud.hasShelter && hud.phase === 'explore' ? [['Llamar horda', Radio, p.onHorde] as [string, typeof Flame, () => void]] : []),
     ['Ocultar botones', LogOut, p.onHide],

@@ -7,6 +7,7 @@ interface SkillsRadioModalProps {
   hud: HudSnapshot;
   onUnlockSkill: (id: SkillId) => string;
   onToggleAlly: () => void;
+  onGuide: () => void;
   onClose: () => void;
 }
 
@@ -38,6 +39,7 @@ export const SkillsRadioModal: React.FC<SkillsRadioModalProps> = ({
   hud,
   onUnlockSkill,
   onToggleAlly,
+  onGuide,
   onClose,
 }) => {
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -117,6 +119,14 @@ export const SkillsRadioModal: React.FC<SkillsRadioModalProps> = ({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto short:overflow-visible px-6 py-4">
+          {tab === 'skills' && !hud.workbench && (
+            <div className="mb-3.5 p-3 rounded bg-[#2c3024] border border-[#d99f38]/40 flex flex-wrap items-center justify-between gap-3 text-xs text-[#f2e2b8]">
+              <span>Las habilidades se aprenden en una mesa de trabajo o en el refugio.</span>
+              <button type="button" onClick={onGuide} className="px-3 py-1.5 rounded bg-[#d99f38] hover:bg-[#eab34a] text-[#141512] font-semibold cursor-pointer">
+                Llévame a la mesa más cercana
+              </button>
+            </div>
+          )}
           {tab === 'skills' ? (
             <div className="grid sm:grid-cols-3 gap-3.5">
               {(['sigilo', 'combate', 'ingenieria'] as const).map((branch) => {
@@ -131,7 +141,8 @@ export const SkillsRadioModal: React.FC<SkillsRadioModalProps> = ({
                     </div>
                     {skills.map((skill) => {
                       const unlocked = hud.unlockedSkills.includes(skill.id);
-                      const canBuy = !unlocked && hud.skillPoints >= skill.cost;
+                      const enough = hud.skillPoints >= skill.cost;
+                      const canBuy = !unlocked && enough && hud.workbench !== null;
                       return (
                         <div
                           key={skill.id}
@@ -172,7 +183,7 @@ export const SkillsRadioModal: React.FC<SkillsRadioModalProps> = ({
                               ? 'Desbloqueada'
                               : canBuy
                                 ? `Aprender (${skill.cost} PH)`
-                                : `Requiere ${skill.cost} PH`}
+                                : enough ? 'En una mesa o en el refugio' : `Requiere ${skill.cost} PH`}
                           </button>
                         </div>
                       );
@@ -225,11 +236,11 @@ export const SkillsRadioModal: React.FC<SkillsRadioModalProps> = ({
                       Compañero: {hud.ally.name}
                     </h3>
                     <span className="text-[11px] px-2 py-0.5 rounded bg-[#1e3532] text-[#9ee8e0]">
-                      {hud.ally.mode === 'follow' ? 'Escoltándote' : 'Defendiendo refugio'}
+                      {hud.ally.doing}
                     </span>
                   </div>
                   <p className="text-xs text-[#b8b1a2] mt-1">
-                    Mateo te cubre con fuego de apoyo, patrulla contigo y recupera salud cerca del refugio.
+                    Mateo cuida el refugio: dispara desde el portón, lo repara y te avisa por radio si atacan. Llámalo si quieres que vaya contigo.
                   </p>
                   <div className="mt-2.5 max-w-xs">
                     <div className="flex justify-between text-[10px] font-mono-num text-[#a6ccc8] mb-0.5">
@@ -250,7 +261,7 @@ export const SkillsRadioModal: React.FC<SkillsRadioModalProps> = ({
                 >
                   <Shield className="w-3.5 h-3.5" />
                   <span>
-                    Ordenar: {hud.ally.mode === 'follow' ? 'Vigilar refugio [K]' : 'Seguirme [K]'}
+                    {hud.ally.mode === 'follow' ? 'Volver al refugio [K]' : 'Llamar a Mateo [K]'}
                   </span>
                 </button>
               </div>

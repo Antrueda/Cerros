@@ -1,16 +1,17 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
-import { canAffordRecipe, CRAFTING_RECIPES, RESOURCE_LABELS, WEAPON_META, WEAPON_SLOTS } from '../game/rules';
+import { canAffordRecipe, canCraftAt, CRAFTING_RECIPES, recipePlace, RESOURCE_LABELS, WEAPON_META, WEAPON_SLOTS } from '../game/rules';
 import type { HudSnapshot, RecipeId, ResourceId, WeaponId } from '../game/types';
 
 interface CraftingPanelProps {
   hud: HudSnapshot;
   onEquip: (w: WeaponId) => void;
   onCraft: (id: RecipeId) => string;
+  onGuide: () => void;
   onClose: () => void;
 }
 
-export const CraftingPanel: React.FC<CraftingPanelProps> = ({ hud, onEquip, onCraft, onClose }) => {
+export const CraftingPanel: React.FC<CraftingPanelProps> = ({ hud, onEquip, onCraft, onGuide, onClose }) => {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [tab, setTab] = useState<'all' | 'supervivencia' | 'armas' | 'accesorios' | 'refugio'>('all');
 
@@ -22,11 +23,20 @@ export const CraftingPanel: React.FC<CraftingPanelProps> = ({ hud, onEquip, onCr
         <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between">
           <div>
             <h2 className="font-display text-3xl font-bold text-[#f2ece0]">
-              Banco de armas y defensas
+              {hud.workbench ? 'Mesa de trabajo' : 'Fabricar'}
             </h2>
             <p className="text-xs text-[#b8b1a2]">
-              Instala accesorios visibles, fabrica kits desplegables [B] o refuerza el refugio.
+              {hud.workbench === 'refugio'
+                ? 'Mejora tus armas, fabrica kits desplegables [B] o refuerza el refugio.'
+                : hud.workbench === 'mesa'
+                  ? 'Mejora tus armas y fabrica kits. Las obras del refugio se hacen allá.'
+                  : 'Aquí solo haces vendajes, molotov y botellas. Lo demás se hace en una mesa de trabajo o en el refugio.'}
             </p>
+            {!hud.workbench && (
+              <button type="button" onClick={onGuide} className="mt-2 px-3 py-1.5 rounded bg-[#d99f38] hover:bg-[#eab34a] text-[#141512] text-xs font-semibold cursor-pointer">
+                Llévame a la mesa más cercana
+              </button>
+            )}
           </div>
           <button
             type="button"
@@ -121,7 +131,8 @@ export const CraftingPanel: React.FC<CraftingPanelProps> = ({ hud, onEquip, onCr
         {/* Recipe list */}
         <div className="flex-1 overflow-y-auto short:overflow-visible px-6 py-4 grid sm:grid-cols-2 gap-3">
           {filtered.map((recipe) => {
-            const affordable = canAffordRecipe(hud.inventory, recipe, hud.shelter);
+            const here = canCraftAt(recipe.id, hud.workbench);
+            const affordable = here && canAffordRecipe(hud.inventory, recipe, hud.shelter);
             const installed =
               hud.shelter.zones.some((z) => recipe.id === `zona_${z}`) ||
               (recipe.id === 'turret_build' && hud.shelter.turretBuilt) ||
@@ -156,7 +167,7 @@ export const CraftingPanel: React.FC<CraftingPanelProps> = ({ hud, onEquip, onCr
                       : 'bg-[#262925] text-[#7c786e] cursor-not-allowed'
                   }`}
                 >
-                  {installed ? 'Instalado' : maxed ? 'Nivel máximo' : affordable ? 'Fabricar / Instalar' : 'Faltan materiales'}
+                  {installed ? 'Instalado' : maxed ? 'Nivel máximo' : !here ? (recipePlace(recipe.id) === 'refugio' ? 'Solo en el refugio' : 'En una mesa o en el refugio') : affordable ? 'Fabricar / Instalar' : 'Faltan materiales'}
                 </button>
               </div>
             );

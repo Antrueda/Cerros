@@ -66,6 +66,8 @@ const INITIAL_HUD: HudSnapshot = {
   weapon: 'machete',
   loadout: DEFAULT_LOADOUT,
   atArmory: false,
+  workbench: null,
+  benchesMinimap: [],
   meleeComboStep: 0,
   meleeLevel: 1,
   activeMeleeDurability: 100,
@@ -78,7 +80,8 @@ const INITIAL_HUD: HudSnapshot = {
     name: 'Mateo',
     hp: 100,
     maxHp: 100,
-    mode: 'follow',
+    mode: 'guard',
+    doing: 'En el refugio',
     callout: null,
   },
   bossBar: null,
@@ -256,6 +259,7 @@ export default function App() {
         <CraftingPanel
           hud={hud}
           onEquip={(w) => engineRef.current?.equipWeapon(w)}
+          onGuide={() => engineRef.current?.guideToBench()}
           onCraft={(id) => engineRef.current?.craft(id) ?? ''}
           onClose={() => engineRef.current?.setScreen('playing')}
         />
@@ -264,6 +268,7 @@ export default function App() {
       {hud.screen === 'skills' && (
         <SkillsRadioModal
           hud={hud}
+          onGuide={() => engineRef.current?.guideToBench()}
           onUnlockSkill={(id) => engineRef.current?.unlockSkill(id) ?? ''}
           onToggleAlly={() => engineRef.current?.toggleAllyMode()}
           onClose={() => engineRef.current?.setScreen('playing')}

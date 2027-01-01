@@ -28,7 +28,7 @@ for (const d of all) test(`todo lo que hay en ${d.name} se alcanza a pie desde l
     ...d.notes.map((n): [string, number, number, number] => [n.id, n.x, n.z, n.y ?? 0]),
     ...[...d.residents, ...d.ambush, ...(d.crowd ?? [])].map(([t, x, z]): [string, number, number, number] => [`${t} ${x},${z}`, x, z, 0]),
     ...d.flares.map(([x, z]): [string, number, number, number] => [`bengala ${x},${z}`, x, z, groundAt(d, x, z)]),
-    ['banco', d.bench.x, d.bench.z, groundAt(d, d.bench.x, d.bench.z)], ['guardia', d.guard.x, d.guard.z, 0],
+    ...d.benches.map((b, i): [string, number, number, number] => [`banco${i}`, b.x, b.z, b.y ?? 0]), ['guardia', d.guard.x, d.guard.z, 0],
     ...d.ziplines.flatMap((z): Array<[string, number, number, number]> => [[`${z.id} sale`, z.startX, z.startZ, z.startY], [`${z.id} llega`, z.endX, z.endZ, groundAt(d, z.endX, z.endZ)]]),
   ];
   // Lo de las misiones se usa desde al lado; a la gente se le habla de frente.
@@ -47,7 +47,7 @@ for (const d of all) test(`todo lo que hay en ${d.name} se alcanza a pie desde l
   });
   const bad: string[] = [];
   // A estos se llega trepando o por un puente, que el mapa de los enemigos no conoce; el banco es un mueble.
-  const climb = new Set(['ropa_gorra', 'ropa_chaleco', 'note_azoteas', ...(d.id === 'centro' ? ['banco'] : []),
+  const climb = new Set(['ropa_gorra', 'ropa_chaleco', 'note_azoteas', ...(d.id === 'centro' ? ['banco0'] : []),
     // Pisos altos: el mapa solo guarda el de abajo. Se prueban subiendo las escaleras, más adelante.
     'gal_arriba', 'gal_arriba_2', 'apt_2', 'apt_3', 'apt_azotea', 'note_edificio', 'zip_edificio_parque sale']);
   for (const [name, x, z, y] of spots) {

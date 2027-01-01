@@ -698,10 +698,27 @@ export function buildBogotaWorld(textures: ProceduralTexturePack, district: Dist
         new THREE.CylinderGeometry(0.1, 0.12, 0.28, 8),
         new THREE.MeshStandardMaterial({ color: 0xffc662, emissive: 0xff9f2e, emissiveIntensity: 1.4, roughness: 0.3 })
       );
-      lantern.position.set(0.8, ob.h + 0.21, 0);
+      const lx = ob.w > 2 ? 0.8 : 0.3;
+      lantern.position.set(lx, ob.h + 0.21, 0);
       const lLight = new THREE.PointLight(0xffaa44, 5, 10);
-      lLight.position.set(0.8, ob.h + 0.5, 0);
+      lLight.position.set(lx, ob.h + 0.5, 0);
       wb.add(lantern, lLight);
+      // Herramientas: morsa, caja y planos, a lo largo de la mesa.
+      const long = ob.w > ob.d;
+      const tool = (w: number, h: number, d: number, along: number, across: number, up: number, mat: THREE.Material) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(long ? w : d, h, long ? d : w), mat);
+        m.position.set(long ? along : across, ob.h + 0.07 + up + h / 2, long ? across : along);
+        m.castShadow = true;
+        wb.add(m);
+      };
+      const red = new THREE.MeshStandardMaterial({ color: 0x8c2f22, roughness: 0.55, metalness: 0.3 });
+      const paper = new THREE.MeshStandardMaterial({ color: 0x9fb4bf, roughness: 1 });
+      tool(0.52, 0.24, 0.26, -0.82, 0.12, 0, red);
+      tool(0.34, 0.05, 0.05, -0.82, 0.12, 0.24, trimMat);
+      tool(0.2, 0.16, 0.2, 0.15, -0.3, 0, trimMat);
+      tool(0.1, 0.12, 0.3, 0.15, -0.36, 0.16, trimMat);
+      tool(0.62, 0.012, 0.42, -0.25, -0.12, 0, paper);
+      tool(0.34, 0.04, 0.04, -0.2, -0.1, 0.012, trimMat);
       wb.position.set(ob.x, baseY, ob.z);
       group.add(wb);
       continue;
@@ -897,6 +914,14 @@ export function buildBogotaWorld(textures: ProceduralTexturePack, district: Dist
     brace.position.set(1.56 * side, 1.42, 0);
     brace.rotation.z = 0.56 * side;
     leaf.add(brace);
+    if (side === 1) {
+      // Mirilla por donde dispara Mateo.
+      const slot = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.2, 0.24), ironMat);
+      slot.position.set(1.14, 1.24, 0);
+      const hole = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.1, 0.26), new THREE.MeshBasicMaterial({ color: 0x0a0a0a }));
+      hole.position.copy(slot.position);
+      leaf.add(slot, hole);
+    }
     leaf.traverse((o) => { o.castShadow = o.receiveShadow = true; });
     gateMesh.add(leaf);
     return leaf;

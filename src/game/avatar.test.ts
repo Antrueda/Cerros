@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { pickGait, solveTwoBone } from './avatar';
+import { flight, JUMP_SPEED, pickGait, solveTwoBone } from './avatar';
 
 test('el paso sigue la velocidad y camina hacia atrás en reversa', () => {
   assert.equal(pickGait(0, 0, 0, false, false).clip, 'Idle_Loop');
@@ -31,4 +31,11 @@ test('la mano llega al arma y no estira el brazo si está lejos', () => {
   solveTwoBone(far.u, far.l, far.h, new THREE.Vector3(0, 0, 5), new THREE.Vector3(0, -1, 0));
   const tip = far.h.getWorldPosition(new THREE.Vector3());
   assert.ok(tip.length() < 0.551 && tip.z > 0.54);
+});
+
+test('el vuelo va de 0 al despegar a 1 al volver al piso, y no se pasa en una caída larga', () => {
+  assert.equal(flight(JUMP_SPEED), 0);
+  assert.equal(flight(0), 0.5);
+  assert.equal(flight(-JUMP_SPEED), 1);
+  assert.equal(flight(-20), 1);
 });

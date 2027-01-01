@@ -1160,6 +1160,16 @@ export function canAffordRecipe(
   return entries.every(([res, amt]) => inv[res] >= amt);
 }
 
+/** Dónde se hace cada cosa: lo urgente en cualquier parte, lo del refugio allá, y el resto en una mesa. */
+export function recipePlace(id: RecipeId): 'bolsillo' | 'mesa' | 'refugio' {
+  if (id === 'bandage' || id === 'molotov' || id === 'bottle_decoy') return 'bolsillo';
+  return id.startsWith('zona_') || id === 'barricade_repair' || id === 'turret_build' || id === 'floodlight_upgrade' ? 'refugio' : 'mesa';
+}
+export const canCraftAt = (id: RecipeId, at: 'refugio' | 'mesa' | null) => {
+  const need = recipePlace(id);
+  return need === 'bolsillo' || at === 'refugio' || (need === 'mesa' && at === 'mesa');
+};
+
 export function applyCraftRecipe(
   inv: Inventory,
   shelter: ShelterState,

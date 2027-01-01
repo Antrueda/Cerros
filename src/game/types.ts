@@ -109,6 +109,8 @@ export interface AllyHudState {
   hp: number;
   maxHp: number;
   mode: 'follow' | 'guard';
+  /** Lo que hace ahora, para el HUD. */
+  doing: string;
   callout: string | null;
 }
 
@@ -259,6 +261,9 @@ export interface HudSnapshot {
   loadout: Loadout;
   /** Solo se cambian armas junto al banco del refugio. */
   atArmory: boolean;
+  /** Dónde se está para mejorar: en el refugio se hace todo; en una mesa, lo de las armas y las habilidades. */
+  workbench: 'refugio' | 'mesa' | null;
+  benchesMinimap: Array<{ x: number; z: number }>;
   meleeComboStep: number;
   meleeLevel: number;
   activeMeleeDurability: number;
@@ -306,7 +311,7 @@ export interface HudSnapshot {
   /** El refugio está en este barrio: aquí corre el reloj de la horda. */
   hasShelter: boolean;
   /** Lo siguiente por hacer: `angle` en grados desde el centro de la pantalla, hacia la derecha. */
-  goal: { x: number; z: number; label: string; kind: 'encargo' | 'pista' | 'mision' | 'auxilio'; dist: number; angle: number } | null;
+  goal: { x: number; z: number; label: string; kind: 'encargo' | 'pista' | 'mision' | 'auxilio' | 'mesa'; dist: number; angle: number } | null;
   /** Lo que alguien está diciendo. */
   talk: { name: string; text: string } | null;
   /** Marcas de encargos y misiones (ver survivors.ts). */
@@ -391,6 +396,7 @@ export interface SaveGameSnapshot {
   playerZ: number;
   playerY: number;
   cycleProgress: number;
+  allyMode?: 'follow' | 'guard';
 }
 
 export type CarModel = 'i10' | 'logan' | 'micruss' | 'camion' | 'moto' | 'bus' | 'dual';

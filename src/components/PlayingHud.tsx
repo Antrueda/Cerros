@@ -450,7 +450,7 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
                 <UserCheck className="w-3.5 h-3.5 shrink-0" />
                 <span className="font-semibold truncate">{hud.ally.name}</span>
                 <span className="text-[9.5px] text-[#b8c6c4]">
-                  ({hud.ally.mode === 'follow' ? 'Escolta' : 'Refugio'})
+                  ({hud.ally.doing})
                 </span>
               </div>
               <button
@@ -462,7 +462,7 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
                 }}
                 className="pointer-events-auto text-[9.5px] text-[#8fe2d9] hover:text-[#c7f5f0] underline cursor-pointer shrink-0"
               >
-                [K] {hud.ally.mode === 'follow' ? 'Vigilar' : 'Seguir'}
+                [K] {hud.ally.mode === 'follow' ? 'Volver' : 'Llamar'}
               </button>
             </div>
             <div className="h-1 w-full bg-black/55 rounded-sm overflow-hidden">
@@ -639,6 +639,9 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
               <clipPath id="radar"><circle r="43.5" /></clipPath>
               <g clipPath="url(#radar)"><g transform={`translate(${-hud.playerX} ${-hud.playerZ})`}>
               {hud.hasShelter && <rect x="-11" y="13" width="22" height="19" fill="rgba(217,159,56,0.2)" stroke="#d99f38" strokeWidth="1" />}
+              {hud.benchesMinimap.map((b, i) => (
+                <path key={i} d={`M${b.x - 3.4} ${b.z - 2} h6.8 M${b.x - 2.4} ${b.z - 2} v4.4 M${b.x + 2.4} ${b.z - 2} v4.4`} stroke="#9ec5f5" strokeWidth="1.6" fill="none" />
+              ))}
               {hud.lootMinimap.map((l, i) => (
                 <circle key={i} cx={l.x} cy={l.z} r={l.rare ? 2.8 : 2} fill={l.rare ? '#ffe28a' : '#e5b84b'} opacity={l.rare ? 1 : 0.75} />
               ))}

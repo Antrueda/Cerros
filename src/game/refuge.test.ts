@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyCraftRecipe, createInitialInventory, createInitialShelter, REFUGE_ZONES } from './rules';
+import { applyCraftRecipe, canCraftAt, CRAFTING_RECIPES, createInitialInventory, createInitialShelter, REFUGE_ZONES } from './rules';
 import { zoneObstacles } from './refuge';
 import { NavGrid } from './nav';
 import { WORLD_OBSTACLES } from './worldData';
@@ -29,4 +29,11 @@ test('con todas las zonas se sigue llegando al banco, al armario y a cada lote',
     }
     assert.ok(Math.hypot(gx - x, gz - z) <= 1.2, `no se llega a ${gx},${gz}; queda en ${x},${z}`);
   }
+});
+
+test('cada receta se hace en su lugar: lo urgente en cualquier parte, las obras solo en el refugio', () => {
+  const at = (place: Parameters<typeof canCraftAt>[1]) => CRAFTING_RECIPES.filter((r) => canCraftAt(r.id, place)).map((r) => r.id);
+  assert.deepEqual(at(null).sort(), ['bandage', 'bottle_decoy', 'molotov']);
+  assert.ok(at('mesa').includes('melee_upgrade') && at('mesa').includes('mod_pistol_silencer') && !at('mesa').includes('turret_build'));
+  assert.equal(at('refugio').length, CRAFTING_RECIPES.length);
 });
