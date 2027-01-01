@@ -112,7 +112,9 @@ const INITIAL_HUD: HudSnapshot = {
   victory: false,
   zoneName: 'El Refugio · La Loma',
   hasShelter: true,
-  mapZ: 0,
+  goal: null,
+  talk: null,
+  done: [],
   passagesMinimap: [],
   contextPrompt: null,
   statusBanner: null,
@@ -269,6 +271,7 @@ export default function App() {
       {hud.screen === 'journal' && (
         <JournalModal
           foundNotes={hud.foundNotes}
+          done={hud.done}
           onClose={() => engineRef.current?.setScreen('playing')}
         />
       )}

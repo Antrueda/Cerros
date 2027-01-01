@@ -1,13 +1,20 @@
 import React from 'react';
-import { BookOpen, Lock, MapPin, X } from 'lucide-react';
+import { BookOpen, Check, HandHeart, Lock, MapPin, X } from 'lucide-react';
 import { STORY_NOTES } from '../game/rules';
+import { MISSIONS, pointId, SURVIVORS } from '../game/survivors';
+import type { DistrictId } from '../game/types';
+
+const PLACE: Record<DistrictId, string> = { centro: 'Centro', chapinero: 'Chapinero', monserrate: 'Monserrate' };
 
 interface JournalModalProps {
   foundNotes: string[];
+  done: string[];
   onClose: () => void;
 }
 
-export const JournalModal: React.FC<JournalModalProps> = ({ foundNotes, onClose }) => {
+export const JournalModal: React.FC<JournalModalProps> = ({ foundNotes, done, onClose }) => {
+  const met = SURVIVORS.filter((s) => done.includes(`hab_${s.id}`));
+  const home = SURVIVORS.filter((s) => done.includes(`sob_${s.id}`)).length;
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-black/55">
       <div className="w-full max-w-3xl max-h-[86vh] short:max-h-full hud-panel-solid rounded-lg flex flex-col overflow-hidden short:block short:overflow-y-auto">
@@ -32,6 +39,35 @@ export const JournalModal: React.FC<JournalModalProps> = ({ foundNotes, onClose 
         </div>
 
         <div className="flex-1 overflow-y-auto short:overflow-visible px-6 py-4 grid sm:grid-cols-2 gap-3.5">
+          <h3 className="sm:col-span-2 text-sm font-bold text-[#f4efe3] flex items-center gap-2">
+            <HandHeart className="w-4 h-4 text-[#9fe08a]" /> Encargos · {home} de {SURVIVORS.length} personas en el refugio
+          </h3>
+          {met.length === 0 && <p className="sm:col-span-2 text-xs text-[#b8b1a2]">Todavía no has ayudado a nadie. Hay gente pidiendo auxilio en cada barrio.</p>}
+          {met.map((s) => {
+            const lives = done.includes(`sob_${s.id}`);
+            return (
+              <div key={s.id} className={`p-3 rounded border ${lives ? 'bg-[#18221a] border-[#77c278]/50' : 'bg-[#221e16] border-[#d99f38]/50'}`}>
+                <div className="text-sm font-bold text-[#f4efe3]">{s.name} <span className="font-normal text-[11px] text-[#b8b1a2]">· {s.trade} · {PLACE[s.district]}</span></div>
+                <p className="text-xs text-[#dcd5c6] mt-1">{lives ? `Vive en el refugio. ${s.perk}.` : done.includes(`enc_${s.id}`) ? 'Encargo cumplido: vuelve a hablar.' : `${s.task}.`}</p>
+              </div>
+            );
+          })}
+          {(Object.keys(MISSIONS) as DistrictId[]).map((d) => {
+            const m = MISSIONS[d];
+            const n = m.points.filter((_, i) => done.includes(pointId(d, i))).length;
+            return (
+              <div key={d} className="p-3 rounded border bg-[#161916] border-white/15">
+                <div className="text-sm font-bold text-[#f4efe3] flex items-center justify-between gap-2">
+                  <span>{m.title} <span className="font-normal text-[11px] text-[#b8b1a2]">· {PLACE[d]}</span></span>
+                  {n === m.points.length ? <Check className="w-4 h-4 text-[#9fe08a]" /> : <span className="font-mono-num text-xs">{n}/{m.points.length}</span>}
+                </div>
+                <p className="text-xs text-[#dcd5c6] mt-1">{n === m.points.length ? m.done : `${m.verb} en ${m.points.length} lugares del barrio. El ruido atrae infectados.`}</p>
+              </div>
+            );
+          })}
+          <h3 className="sm:col-span-2 text-sm font-bold text-[#f4efe3] flex items-center gap-2 mt-1">
+            <BookOpen className="w-4 h-4 text-[#7ae3d8]" /> Notas y grabaciones
+          </h3>
           {STORY_NOTES.map((note) => {
             const found = foundNotes.includes(note.id);
             return (

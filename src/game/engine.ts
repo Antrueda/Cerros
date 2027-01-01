@@ -125,6 +125,8 @@ import { Finish } from './finish';
 import { animateFlames, beamMaterial, buildBonfires, buildDrift, buildPlume, flashSprite, spinFlash, type Bonfires } from './particles';
 import { LightPool } from './lights';
 import { buildRefuge, zoneObstacles, type RefugeVisual } from './refuge';
+import { People } from './people';
+import { cacheKnown, CLUES, cornerObstacles, goalsFor, helped, isProgress, MISSION_PH, missionObstacles, MISSIONS, nextGoal, payErrand, pointId, SURVIVORS, whereIs, type PersonId, type Survivor } from './survivors';
 import { wetGround, type WetGround } from './wetGround';
 import { AutoQuality, JUDGE_EVERY, QUALITY, QUALITY_LEVELS, type QualityChoice, type QualityLevel } from './quality';
 import { BUS } from './traffic';
@@ -173,6 +175,8 @@ function follow(t: Track, x: number, z: number, dt: number) {
 
 interface EnemyEntity {
   id: number;
+  /** Encargo que se cumple al eliminarlo. */
+  errand?: PersonId;
   type: EnemyType;
   rig: EnemyRig;
   avatar: PlayerAvatar | null;
@@ -393,6 +397,8 @@ export class CerrosGameEngine {
   private profile: CharacterProfile;
   private inventory: Inventory = createInitialInventory();
   private shelter: ShelterState = createInitialShelter();
+  private people = new People();
+  private talk: { name: string; text: string; left: number } | null = null;
   private weapon: WeaponId = 'machete';
   private loadout: Loadout = DEFAULT_LOADOUT;
 
@@ -715,7 +721,7 @@ export class CerrosGameEngine {
     this.playerRig = buildPlayerCharacter(this.profile, this.textures.contactShadowMap);
     this.playerRig.root.position.set(this.px, this.py, this.pz);
     this.playerRig.root.rotation.y = this.pYaw;
-    this.scene.add(this.playerRig.root);
+    this.scene.add(this.playerRig.root, this.people.group);
     this.loadAvatar();
 
     // Build AI survivor companion Mateo
@@ -879,7 +885,7 @@ export class CerrosGameEngine {
       this.refuge = buildRefuge(this.textures.woodMap);
       this.scene.add(this.refuge.group);
     }
-    this.refuge?.show(this.shelter.zones);
+    this.refuge?.show(this.shelter.zones, this.collected);
     if (!this.bonfires) {
       this.bonfires = buildBonfires(this.fireSpots());
       this.scene.add(this.bonfires.group);
@@ -1035,6 +1041,7 @@ export class CerrosGameEngine {
     for (const sc of this.smokeClouds) this.scene.remove(sc.group);
     this.smokeClouds = [];
     this.callouts = [];
+    this.talk = null;
     this.grabEnemy = null;
     this.execTarget = null;
     this.execTimer = 0;
@@ -1761,7 +1768,7 @@ export class CerrosGameEngine {
   }
 
   private rebuildActiveObstacles() {
-    this.refuge?.show(this.shelter.zones);
+    this.refuge?.show(this.shelter.zones, this.collected);
     const list: BoxObstacle[] = [...this.district.obstacles, ...this.district.interiors.flatMap((f) => roofObstacle(f) ?? [])];
     for (const dv of this.world.doorVisuals) {
       if (!dv.isOpen) {
@@ -1779,7 +1786,8 @@ export class CerrosGameEngine {
     for (const b of this.placedBarricades) {
       list.push(b.obstacle);
     }
-    if (this.district.id === 'centro') list.push(...zoneObstacles(this.shelter.zones));
+    if (this.district.id === 'centro') list.push(...zoneObstacles(this.shelter.zones), ...cornerObstacles(this.collected));
+    list.push(...missionObstacles(this.district.id));
     this.fireSpots().forEach(([x, y, z], i) => list.push({ id: `fuego_${i}`, x, y, z, w: 0.6, d: 0.6, h: 0.9, kind: 'crate' }));
     if (this.gateBlocks()) list.push(GATE_OBSTACLE);
     this.activeObstacles = list;
@@ -1903,8 +1911,7 @@ export class CerrosGameEngine {
       this.loadAvatar();
     }
 
-    const mods = AGE_MODIFIERS[this.profile.ageGroup];
-    this.maxHp = 100 + mods.maxHpBonus;
+    this.maxHp = this.healthCap();
     this.hp = Math.min(this.hp, this.maxHp);
     this.emitHud();
   }
@@ -2045,6 +2052,8 @@ export class CerrosGameEngine {
         mag: { ...createInitialInventory().mag, ...(snap.inventory?.mag ?? {}) },
       };
       this.shelter = { ...createInitialShelter(), ...(snap.shelter ?? {}) };
+      this.collected = new Set(snap.collectedLootIds ?? []);
+      this.maxHp = this.healthCap();
       this.rebuildActiveObstacles();
       this.wave = Math.max(1, snap.wave ?? 1);
       this.kills = snap.kills ?? 0;
@@ -2060,7 +2069,6 @@ export class CerrosGameEngine {
       this.radioMissionsDone = snap.radioMissionsDone ?? 0;
       this.radioMission = createRadioMission(this.radioMissionIndex);
       this.dayCycle = snap.cycleProgress ?? 0.08;
-      this.collected = new Set(snap.collectedLootIds ?? []);
       const where = snap.district && snap.district in DISTRICTS ? snap.district : 'centro';
       if (where !== 'centro') void this.openDistrict(where);
       else {
@@ -2080,13 +2088,18 @@ export class CerrosGameEngine {
     }
   }
 
+  private healthCap() {
+    return 100 + AGE_MODIFIERS[this.profile.ageGroup].maxHpBonus + (helped(this.collected, 'yuli') ? 15 : 0);
+  }
+
   public startGame() {
     gameAudio.unlock();
     this.inventory = createInitialInventory();
     this.shelter = createInitialShelter();
     this.restedWave = 0;
-    const mods = AGE_MODIFIERS[this.profile.ageGroup];
-    this.maxHp = 100 + mods.maxHpBonus;
+    this.collected.clear();
+    this.talk = null;
+    this.maxHp = this.healthCap();
     this.hp = this.maxHp;
     this.hpGhost = this.maxHp;
     this.maxStamina = this.unlockedSkills.includes('combat_posture') ? 130 : 100;
@@ -2144,7 +2157,6 @@ export class CerrosGameEngine {
     for (const sc of this.smokeClouds) this.scene.remove(sc.group);
     this.smokeClouds = [];
     this.traveling = false;
-    this.collected.clear();
     if (this.district.id !== 'centro') void this.openDistrict('centro');
     this.left.clear();
     this.world.turretGroup.visible = false;
@@ -2419,9 +2431,140 @@ export class CerrosGameEngine {
 
     this.gatherRepeats();
     for (const [type, x, z] of this.district.residents) this.spawnEnemy(type, x, z, false);
+    this.people.enter(this.district.id);
+    for (const s of SURVIVORS) if (s.district === this.district.id && this.collected.has(`hab_${s.id}`) && !this.collected.has(`enc_${s.id}`)) this.spawnErrandFoes(s);
   }
 
-  private spawnEnemy(type: EnemyType, x: number, z: number, fromWave: boolean) {
+  private spawnErrandFoes(s: Survivor) {
+    if (s.errand.kind !== 'limpiar') return;
+    for (const [type, x, z] of s.errand.foes) this.spawnEnemy(type, x, z, false).errand = s.id;
+  }
+
+  /** Lo que el barrio tiene a mano para hablar, recoger o activar. */
+  private questHere(): { prompt: string; use: () => void } | null {
+    const near = (p: { x: number; y?: number; z: number }, r: number) => Math.hypot(this.px - p.x, this.pz - p.z) < r && Math.abs(this.py - (p.y ?? 0)) < 1.6;
+    const d = this.district.id;
+    for (const s of SURVIVORS) {
+      const at = whereIs(s, d, this.collected, this.people.leaving);
+      if (at && near(at, 2.2)) return { prompt: `[E] Hablar con ${s.name}`, use: () => this.talkTo(s) };
+      if (s.district === d && s.errand.kind === 'traer' && this.collected.has(`hab_${s.id}`) && !this.collected.has(`enc_${s.id}`) && near(s.errand.at, 2.2)) {
+        const { what, at: o } = s.errand;
+        return { prompt: `[E] Recoger ${what}`, use: () => {
+          this.collected.add(`enc_${s.id}`);
+          gameAudio.pickup();
+          this.spawnBurst(o.x, (o.y ?? 0) + 0.5, o.z, 0x8fd18a, 14, 3);
+          this.showBanner(`Tienes ${what} · Vuelve con ${s.name}`);
+        } };
+      }
+    }
+    const m = MISSIONS[d];
+    const i = m.points.findIndex((p, k) => !this.collected.has(pointId(d, k)) && near(p, 2.2));
+    return i < 0 ? null : { prompt: `[E] ${m.verb}`, use: () => this.usePoint(i) };
+  }
+
+  private usePoint(i: number) {
+    const d = this.district.id;
+    const m = MISSIONS[d];
+    const p = m.points[i];
+    this.collected.add(pointId(d, i));
+    if (m.kind === 'campana') gameAudio.rebarClang();
+    else if (m.kind === 'caja') gameAudio.electricZap();
+    else gameAudio.molotovBreak();
+    this.spawnBurst(p.x, (p.y ?? 0) + 1.4, p.z, 0xffc864, 18, 3.6);
+    for (const [type, x, z] of p.foes) this.spawnEnemy(type, x, z, false);
+    this.alertByNoise(p.x, p.z, 30);
+    const count = m.points.filter((_, k) => this.collected.has(pointId(d, k))).length;
+    if (count < m.points.length) {
+      this.showBanner(`${m.title}: ${count} de ${m.points.length} · ¡Te oyeron!`);
+      return;
+    }
+    this.collected.add(`mis_${d}`);
+    this.skillPoints += MISSION_PH;
+    this.score += 400;
+    for (const [k, n] of Object.entries(m.reward) as Array<[keyof typeof m.reward, number]>) this.inventory[k] += n;
+    gameAudio.radioChime();
+    this.say('Mateo', m.done);
+    this.showBanner(`Misión cumplida: ${m.title} (+${MISSION_PH} PH y provisiones)`);
+  }
+
+  private say(name: string, text: string) {
+    this.talk = { name, text, left: 2.5 + text.length * 0.055 };
+  }
+
+  private talkTo(s: Survivor) {
+    const done = this.collected;
+    if (helped(done, s.id)) {
+      this.say(s.name, this.people.leaving.has(s.id) ? s.thanks : s.settled);
+      return;
+    }
+    if (!done.has(`hab_${s.id}`)) {
+      done.add(`hab_${s.id}`);
+      this.say(s.name, s.ask);
+      gameAudio.radioChime();
+      this.spawnErrandFoes(s);
+      return;
+    }
+    const paid = payErrand(s, this.inventory);
+    if (paid) this.inventory = paid;
+    else if (!done.has(`enc_${s.id}`)) {
+      this.say(s.name, s.wait);
+      return;
+    }
+    done.add(`enc_${s.id}`).add(`sob_${s.id}`);
+    this.people.leaving.add(s.id);
+    this.skillPoints += 2;
+    this.score += 250;
+    if (s.id === 'yuli') { this.maxHp = this.healthCap(); this.hp = Math.min(this.maxHp, this.hp + 15); }
+    this.say(s.name, s.thanks);
+    gameAudio.heal();
+    this.spawnBurst(this.px, this.py + 1, this.pz, 0x8fd18a, 18, 3.4);
+    this.showBanner(`${s.name} se muda al refugio · ${s.perk} (+2 PH)`);
+    this.rebuildActiveObstacles();
+  }
+
+  private updatePeople(dt: number) {
+    if (this.talk && (this.talk.left -= dt) <= 0) this.talk = null;
+    this.people.update(dt, this.simTime, this.px, this.pz, this.collected);
+    for (const s of SURVIVORS) {
+      const at = whereIs(s, this.district.id, this.collected, this.people.leaving);
+      if (at && Math.abs(this.py - (at.y ?? 0)) < 1.6 && !this.activeZipline) {
+        // No se atraviesa a la gente.
+        const d = Math.hypot(this.px - at.x, this.pz - at.z);
+        if (d < 0.75 && d > 0.01) {
+          this.px += ((this.px - at.x) / d) * (0.75 - d);
+          this.pz += ((this.pz - at.z) / d) * (0.75 - d);
+        }
+      }
+      if (s.errand.kind !== 'limpiar' || s.district !== this.district.id || this.collected.has(`enc_${s.id}`) || !this.collected.has(`hab_${s.id}`)) continue;
+      if (this.enemies.some((e) => e.errand === s.id && e.state !== 'dead')) continue;
+      this.collected.add(`enc_${s.id}`);
+      gameAudio.radioChime();
+      this.showBanner(`Limpiaste ${s.errand.where} · Vuelve con ${s.name}`);
+      this.saveGameState();
+    }
+  }
+
+  private goalHud() {
+    if (this.phase === 'horde' || this.activeZipline) return null;
+    const g = nextGoal(goalsFor(this.district.id, this.collected, this.foundNotes, this.district.loot), this.px, this.pz);
+    if (!g) return null;
+    // Al limpiar un lugar, la meta es el infectado del encargo que quede más cerca.
+    const foe = g.kind === 'encargo' && this.enemies.filter((e) => e.errand && e.state !== 'dead').sort((a, b) => Math.hypot(a.x - this.px, a.z - this.pz) - Math.hypot(b.x - this.px, b.z - this.pz))[0];
+    if (foe && g.label === SURVIVORS.find((s) => s.id === foe.errand)!.task) { g.x = foe.x; g.y = foe.y; g.z = foe.z; }
+    const dx = g.x - this.px;
+    const dz = g.z - this.pz;
+    const dy = (g.y ?? 0) - this.py;
+    const sin = Math.sin(this.camYaw);
+    const cos = Math.cos(this.camYaw);
+    return {
+      x: g.x, z: g.z, kind: g.kind,
+      label: `${g.label}${dy > 2.2 ? ' · arriba' : dy < -2.2 ? ' · abajo' : ''}`,
+      dist: Math.round(Math.hypot(dx, dz)),
+      angle: Math.round((Math.atan2(dx * cos - dz * sin, -dx * sin - dz * cos) * 180) / Math.PI),
+    };
+  }
+
+  private spawnEnemy(type: EnemyType, x: number, z: number, fromWave: boolean): EnemyEntity {
     const rig = buildEnemyMesh(type, this.textures.contactShadowMap);
     const diffMeta = DIFFICULTY_META[this.difficulty];
     const bossMeta = type === 'jefe' ? getBossMetaForWave(this.wave) : null;
@@ -2486,6 +2629,7 @@ export class CerrosGameEngine {
     };
     this.enemies.push(e);
     void this.dressEnemy(e);
+    return e;
   }
 
   private spawnWaveEnemies(wave: number) {
@@ -2638,11 +2782,19 @@ export class CerrosGameEngine {
         this.skillPoints += 1;
         gameAudio.tapePickup();
         this.spawnBurst(note.x, (note.y ?? 0) + 0.5, note.z, 0x7ae3d8, 14, 3.2);
-        this.showBanner(`Nota encontrada: «${note.title}» (+1 PH) · Pulsa [J] para leer`);
+        const clue = CLUES[note.id] && !this.collected.has(CLUES[note.id]);
+        this.showBanner(`Nota encontrada: «${note.title}» (+1 PH)${clue ? ' · Dice dónde hay un alijo' : ''} · Pulsa [J] para leer`);
         this.saveGameState();
         this.emitHud();
         return;
       }
+    }
+    const quest = this.questHere();
+    if (quest) {
+      quest.use();
+      this.saveGameState();
+      this.emitHud();
+      return;
     }
     const nearDoorDef = findNearestDoor(this.px, this.pz, this.district.doors);
     if (nearDoorDef) {
@@ -3454,6 +3606,8 @@ export class CerrosGameEngine {
     if (this.buildMode) {
       return this.buildValid ? '[Clic / E] Colocar estructura · [B] Salir' : 'Zona bloqueada para construir';
     }
+    const quest = this.questHere();
+    if (quest) return quest.prompt;
     const nearDoorDef = findNearestDoor(this.px, this.pz, this.district.doors);
     if (nearDoorDef) {
       const dv = this.world.doorVisuals.find((d) => d.def.id === nearDoorDef.id);
@@ -4127,9 +4281,17 @@ export class CerrosGameEngine {
           this.inventory.herbs += 2;
           this.inventory.bandages += 1;
         }
+        if (helped(this.collected, 'rosa')) this.inventory.bandages += 2;
+        if (helped(this.collected, 'hernan')) { this.inventory.arrows += 4; this.inventory.wood += 2; }
+        if (helped(this.collected, 'abelardo')) {
+          const fallen = this.shelter.integrity <= 0;
+          this.shelter.integrity = Math.min(this.shelter.maxIntegrity, this.shelter.integrity + Math.round(this.shelter.maxIntegrity * 0.3));
+          if (fallen) { this.shelter.gateShut = false; this.rebuildActiveObstacles(); }
+        }
+        const help = SURVIVORS.filter((s) => ['rosa', 'hernan', 'abelardo'].includes(s.id) && helped(this.collected, s.id)).map((s) => s.name);
         this.score += Math.round(200 * DIFFICULTY_META[this.difficulty].scoreMult);
         this.saveGameState();
-        this.showBanner(`Oleada superada · Partida guardada (Oleada ${this.wave})${this.hasZone('huerta') ? ' · Huerta: +2 hierbas, +1 vendaje' : ''}`);
+        this.showBanner(`Oleada superada · Partida guardada (Oleada ${this.wave})${this.hasZone('huerta') ? ' · Huerta: +2 hierbas, +1 vendaje' : ''}${help.length ? ` · Ayudaron: ${help.join(', ')}` : ''}`);
         this.emitHud();
       }
     }
@@ -4199,6 +4361,7 @@ export class CerrosGameEngine {
     if (this.district.id === 'monserrate' && this.py >= 11.5 && !this.activeZipline) this.advanceRadioMission('reach_monserrate', 1);
 
     this.updateSmokeClouds(dt);
+    this.updatePeople(dt);
     this.updateAlly(dt);
     this.updateProjectiles(dt);
     this.updateFireZones(dt);
@@ -5032,7 +5195,7 @@ export class CerrosGameEngine {
 
   private applyPlayerDamage(dmg: number, causeBleed = false) {
     if (this.activeZipline?.cabin) return;
-    const scaled = Math.max(1, Math.round(dmg * DIFFICULTY_META[this.difficulty].damageTakenMult * (this.perk('chaqueta') ? 0.9 : 1)));
+    const scaled = Math.max(1, Math.round(dmg * DIFFICULTY_META[this.difficulty].damageTakenMult * (this.perk('chaqueta') ? 0.9 : 1) * (helped(this.collected, 'blanca') ? 0.9 : 1)));
     this.hp = Math.max(0, this.hp - scaled);
     if (causeBleed && this.bleeding <= 0) {
       this.bleeding = this.perk('manga_larga') ? 5.25 : 7.5;
@@ -5327,7 +5490,9 @@ export class CerrosGameEngine {
       victory: this.victory,
       zoneName: this.district.zoneAt(this.px, this.pz, this.py),
       hasShelter: this.district.id === 'centro',
-      mapZ: this.district.mapZ,
+      goal: this.goalHud(),
+      talk: this.talk && { name: this.talk.name, text: this.talk.text },
+      done: [...this.collected].filter(isProgress),
       passagesMinimap: this.district.passages,
       contextPrompt: this.screen === 'playing' ? this.getContextPrompt() : null,
       statusBanner: this.statusBanner,
@@ -5339,9 +5504,9 @@ export class CerrosGameEngine {
       playerYaw: this.pYaw,
       enemiesMinimap: this.enemies.filter((e) => e.state !== 'dead').map((e) => ({ x: e.x, z: e.z, type: e.type, alert: e.alert })),
       lootMinimap: this.lootNodes
-        // La ropa solo sale en el mapa de cerca: encontrarla es cosa de explorar.
-        .filter((l) => !l.collected && (!l.garment || Math.hypot(l.x - this.px, l.z - this.pz) < 12))
-        .map((l) => ({ x: l.x, z: l.z })),
+        // La ropa y los alijos raros solo salen en el mapa de cerca o con una pista: encontrarlos es cosa de explorar.
+        .filter((l) => !l.collected && ((!l.garment && !l.rare) || cacheKnown(l.id, this.collected, this.foundNotes) || Math.hypot(l.x - this.px, l.z - this.pz) < 12))
+        .map((l) => ({ x: l.x, z: l.z, rare: l.rare })),
       floatingCallouts,
       enemyBars,
       muted: gameAudio.isMuted(),
@@ -5353,6 +5518,7 @@ export class CerrosGameEngine {
     window.clearTimeout(this.avatarTimer);
     this.avatar?.dispose();
     this.allyAvatar?.dispose();
+    this.people.dispose();
     for (const e of this.enemies) e.avatar?.dispose();
     this.disposed = true;
     cancelAnimationFrame(this.frameId);

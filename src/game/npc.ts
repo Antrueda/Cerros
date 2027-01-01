@@ -19,7 +19,7 @@ const OUTFIT: Outfit = {
   legs: 'pantalon', legsColor: '#2f3a48', shoes: 'botas', shoesColor: '#2a2019', hat: 'ninguno', hatColor: '#1d1e1f',
 };
 
-function look(id: string, body: 'm' | 'f', rest: Partial<CharacterProfile>, outfit: Partial<Outfit>, extra: Partial<NpcLook> = {}): NpcLook {
+export function look(id: string, body: 'm' | 'f', rest: Partial<CharacterProfile>, outfit: Partial<Outfit>, extra: Partial<NpcLook> = {}): NpcLook {
   return {
     id,
     infected: true,

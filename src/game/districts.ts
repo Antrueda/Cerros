@@ -70,8 +70,6 @@ export interface DistrictLook {
 export interface District {
   id: DistrictId;
   name: string;
-  /** Dónde queda el centro del radar. */
-  mapZ: number;
   obstacles: BoxObstacle[];
   doors: InteractiveDoorDef[];
   interiors: InteriorFloorDef[];
@@ -109,7 +107,6 @@ const EAST = Math.PI / 2;
 const CENTRO: District = {
   id: 'centro',
   name: 'Centro',
-  mapZ: 0,
   obstacles: [...centro.WORLD_OBSTACLES, ...GROWN_OBSTACLES],
   doors: [...centro.INTERACTIVE_DOORS, ...GROWN_DOORS],
   interiors: [...centro.INTERIOR_FLOORS, ...GROWN_INTERIORS],
@@ -290,7 +287,6 @@ function chapineroZone(x: number, z: number, y: number): string {
 const CHAPINERO: District = {
   id: 'chapinero',
   name: 'Chapinero',
-  mapZ: -12,
   obstacles: CHAPINERO_OBSTACLES,
   doors: [
     { id: 'door_libreria', hingeX: -8.8, hingeZ: 10, w: 0.22, d: 2, h: 2.55, orientation: 'ns', openDir: -1, label: 'Puerta de la librería' },
@@ -481,7 +477,6 @@ function monserrateZone(x: number, z: number, y: number): string {
 const MONSERRATE: District = {
   id: 'monserrate',
   name: 'Monserrate',
-  mapZ: 0,
   obstacles: MONSERRATE_OBSTACLES,
   doors: [],
   interiors: [

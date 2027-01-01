@@ -3,6 +3,7 @@ import test from 'node:test';
 import { DISTRICTS, groundAt } from './districts';
 import { NavGrid } from './nav';
 import { STAIRS } from './stairs';
+import { MISSIONS, missionObstacles, SURVIVORS } from './survivors';
 import { floorUnder, resolveCircleAABB, ridePoint, roofObstacle, zipBar, zipSpan } from './rules';
 
 const all = Object.values(DISTRICTS);
@@ -19,7 +20,7 @@ test('cada paso tiene su regreso y se llega a un lugar libre', () => {
 });
 
 for (const d of all) test(`todo lo que hay en ${d.name} se alcanza a pie desde la entrada`, () => {
-  const nav = new NavGrid(d.obstacles);
+  const nav = new NavGrid([...d.obstacles, ...missionObstacles(d.id)]);
   const from = d.passages[0].arrive;
   const field = nav.field(from.x, 0, from.z);
   const spots: Array<[string, number, number, number]> = [
@@ -30,6 +31,20 @@ for (const d of all) test(`todo lo que hay en ${d.name} se alcanza a pie desde l
     ['banco', d.bench.x, d.bench.z, groundAt(d, d.bench.x, d.bench.z)], ['guardia', d.guard.x, d.guard.z, 0],
     ...d.ziplines.flatMap((z): Array<[string, number, number, number]> => [[`${z.id} sale`, z.startX, z.startZ, z.startY], [`${z.id} llega`, z.endX, z.endZ, groundAt(d, z.endX, z.endZ)]]),
   ];
+  // Lo de las misiones se usa desde al lado; a la gente se le habla de frente.
+  const around = (x: number, z: number, y: number, name: string): Array<[string, number, number, number]> =>
+    [[1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]].map(([a, b]): [string, number, number, number] => [name, x + a, z + b, y]).filter(([, a, b]) => Math.abs(nav.floor(a, b) - y) < 0.1 && field[NavGrid.cell(a, b)] < 0x3fffffff).slice(0, 1);
+  for (const s of SURVIVORS.filter((p) => p.district === d.id)) {
+    spots.push([s.id, s.at.x, s.at.z, s.at.y ?? 0]);
+    if (s.errand.kind === 'traer' && s.id !== 'tomas') spots.push([`encargo de ${s.id}`, s.errand.at.x, s.errand.at.z, s.errand.at.y ?? 0]);
+    if (s.errand.kind === 'limpiar') spots.push(...s.errand.foes.map(([t, x, z]): [string, number, number, number] => [`${t} ${x},${z}`, x, z, 0]));
+  }
+  MISSIONS[d.id].points.forEach((p, i) => {
+    const at = around(p.x, p.z, p.y ?? 0, `misión ${i}`);
+    assert.ok(at.length, `misión ${i} de ${d.id} sin lugar al lado`);
+    spots.push(...at, ...p.foes.map(([t, x, z]): [string, number, number, number] => [`${t} ${x},${z}`, x, z, 0]));
+    for (const o of d.obstacles) assert.ok(Math.abs(o.x - p.x) > o.w / 2 + 0.3 || Math.abs(o.z - p.z) > o.d / 2 + 0.3 || (o.y ?? 0) + o.h <= (p.y ?? 0) + 0.05 || (o.y ?? 0) > (p.y ?? 0) + 2.4, `misión ${i} de ${d.id} metida en ${o.id}`);
+  });
   const bad: string[] = [];
   // A estos se llega trepando o por un puente, que el mapa de los enemigos no conoce; el banco es un mueble.
   const climb = new Set(['ropa_gorra', 'ropa_chaleco', 'note_azoteas', ...(d.id === 'centro' ? ['banco'] : []),

@@ -501,7 +501,22 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
         </div>
 
         {/* Center Boss Bar + Transient Status Banner */}
-        <div className="flex-1 flex flex-col items-center gap-1.5 pt-1 min-w-0">
+        <div className={`flex-1 flex flex-col items-center gap-1.5 pt-1 min-w-0 ${touchEnabled ? 'portrait:fixed portrait:inset-x-3 portrait:top-40' : ''}`}>
+          {hud.goal && (
+            <div className="px-3 py-1 rounded-full bg-[#141614]/85 border border-[#d99f38]/55 text-[11px] font-medium text-[#f2e6cb] flex items-center gap-2 max-w-full">
+              <svg viewBox="-8 -8 16 16" className="w-4 h-4 shrink-0" style={{ transform: `rotate(${hud.goal.angle}deg)` }} aria-hidden="true">
+                <path d="M0 -7 L5.5 6 L0 3 L-5.5 6 Z" fill="#ffd36b" />
+              </svg>
+              <span className="truncate">{hud.goal.label}</span>
+              <span className="font-mono-num text-[#ffd36b] shrink-0">{hud.goal.dist} m</span>
+            </div>
+          )}
+          {hud.talk && (
+            <div role="status" className="w-full max-w-lg px-4 py-2.5 rounded bg-[#141614]/92 border-l-4 border-[#9fe08a] text-[#f4efe3]">
+              <div className="text-xs font-bold text-[#9fe08a]">{hud.talk.name}</div>
+              <p className="text-[13px] leading-snug">{hud.talk.text}</p>
+            </div>
+          )}
           {hud.bossBar && (
             <div className="w-full max-w-md px-3.5 py-2 rounded bg-[#1b1414]/92 border border-[#e3563c]/70">
               <div className="flex items-center justify-between text-xs font-bold text-[#ffdfcf]">
@@ -621,13 +636,11 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
               <circle cx="0" cy="0" r="44" fill="#181c18" stroke="rgba(226,214,188,0.22)" strokeWidth="1" />
               <line x1="-44" y1="0" x2="44" y2="0" stroke="rgba(255,255,255,0.08)" strokeWidth="1" />
               <line x1="0" y1="-44" x2="0" y2="44" stroke="rgba(255,255,255,0.08)" strokeWidth="1" />
-              <g transform={`translate(0 ${-hud.mapZ})`}>
+              <clipPath id="radar"><circle r="43.5" /></clipPath>
+              <g clipPath="url(#radar)"><g transform={`translate(${-hud.playerX} ${-hud.playerZ})`}>
               {hud.hasShelter && <rect x="-11" y="13" width="22" height="19" fill="rgba(217,159,56,0.2)" stroke="#d99f38" strokeWidth="1" />}
-              {hud.passagesMinimap.map((p, i) => (
-                <rect key={i} x={p.x - 2.5} y={p.z - 2.5} width="5" height="5" fill="#6fe0b0" />
-              ))}
               {hud.lootMinimap.map((l, i) => (
-                <circle key={i} cx={l.x} cy={l.z} r="2" fill="#e5b84b" opacity="0.85" />
+                <circle key={i} cx={l.x} cy={l.z} r={l.rare ? 2.8 : 2} fill={l.rare ? '#ffe28a' : '#e5b84b'} opacity={l.rare ? 1 : 0.75} />
               ))}
               {hud.enemiesMinimap.map((e, i) => (
                 <circle
@@ -638,8 +651,15 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
                   fill={e.alert >= 0.99 ? '#e84838' : hud.listenMode ? '#74d1cb' : '#c98838'}
                 />
               ))}
-              <circle cx={hud.playerX} cy={hud.playerZ} r="3.2" fill="#f5f1e6" stroke="#111" strokeWidth="1" />
-              </g>
+              </g></g>
+              {/* Los pasos y la meta se quedan en el borde cuando están lejos. */}
+              {[...hud.passagesMinimap.map((p) => ({ ...p, c: '#6fe0b0' })), ...(hud.goal ? [{ ...hud.goal, c: '#ffd36b' }] : [])].map((p, i) => {
+                const dx = p.x - hud.playerX;
+                const dz = p.z - hud.playerZ;
+                const k = Math.min(1, 40 / Math.max(1, Math.hypot(dx, dz)));
+                return <rect key={i} x="-3" y="-3" width="6" height="6" fill={p.c} stroke="#111" strokeWidth="0.8" transform={`translate(${dx * k} ${dz * k}) rotate(45)`} />;
+              })}
+              <path d="M0 -5 L3.6 4 L0 2 L-3.6 4 Z" fill="#f5f1e6" stroke="#111" strokeWidth="0.8" transform={`rotate(${180 - (hud.playerYaw * 180) / Math.PI})`} />
             </svg>
           </div>
 

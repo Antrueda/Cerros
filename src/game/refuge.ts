@@ -4,6 +4,7 @@ import { mergeStatic, type MergedWorld } from './merge';
 import { flight } from './stairs';
 import { REFUGE_ZONES, type ZoneId } from './rules';
 import { buildPlume } from './particles';
+import { helped, SURVIVORS, type PersonId } from './survivors';
 import type { BoxObstacle } from './types';
 
 const TOWER = { x: -9.4, z: 14.2, y: 3 };
@@ -39,8 +40,8 @@ export const zoneObstacles = (zones: readonly ZoneId[]) => zones.flatMap((z) => 
 
 export interface RefugeVisual {
   group: THREE.Group;
-  /** Muestra las zonas construidas y marca en el piso los lotes que faltan. */
-  show(zones: readonly ZoneId[]): void;
+  /** Muestra las zonas construidas, los lotes que faltan y el rincón de cada persona que ya vive aquí. */
+  show(zones: readonly ZoneId[], done: ReadonlySet<string>): void;
   /** Parpadeo del fogón y las lámparas. */
   update(time: number): void;
   dispose(): void;
@@ -282,6 +283,65 @@ export function buildRefuge(woodMap: THREE.Texture): RefugeVisual {
     },
   };
 
+  // El rincón de cada quien va donde dice CORNERS (survivors.ts).
+  const corner: Record<PersonId, (k: Kit) => void> = {
+    rosa(k) {
+      k.box(wood, 9.95, 0.8, 24.6, 0.5, 0.05, 1.1);
+      for (const s of [-1, 1]) k.box(dark, 9.95, 0.4, 24.6 + s * 0.48, 0.44, 0.8, 0.06);
+      k.box(paint('#6b4a2c'), 9.95, 0.94, 24.4, 0.28, 0.22, 0.46);
+      const green = paint('#2f7a4d', 0.7);
+      k.box(green, 9.8, 0.94, 24.4, 0.02, 0.15, 0.05);
+      k.box(green, 9.8, 0.94, 24.4, 0.02, 0.05, 0.15);
+      for (let i = 0; i < 3; i++) k.can(paint('#ece8da', 0.95), 9.95, 0.87, 24.78 + i * 0.13, 0.055, 0.09);
+    },
+    abelardo(k) {
+      for (const s of [-1, 1]) for (const e of [-1, 1]) k.box(dark, -5.6 + s * 0.6, 0.38, 13.9 + e * 0.17, 0.06, 0.8, 0.06, 0, 0, e * 0.32);
+      for (let i = 0; i < 3; i++) k.box(wood, -5.6, 0.79 + (i === 2 ? 0.06 : 0), 13.75 + (i % 2) * 0.26, 1.75, 0.05, 0.22, i * 0.03);
+      k.put(new THREE.SphereGeometry(0.15, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), paint('#d8a62a', 0.5), -5.15, 0.87, 13.82);
+      k.can(paint('#d8a62a', 0.5), -5.15, 0.87, 13.82, 0.19, 0.02);
+      k.box(metal, -6, 0.85, 13.98, 0.5, 0.02, 0.1, 0.4);
+    },
+    yuli(k) {
+      for (let i = 0; i < 7; i++) { const a = (i / 7) * Math.PI * 2; k.box(paint('#7a746a', 0.95), 7.1 + Math.cos(a) * 0.38, 0.13, 29.4 + Math.sin(a) * 0.38, 0.24, 0.24, 0.2, -a); }
+      k.can(glow('#ff5a14', 1.8), 7.1, 0.12, 29.4, 0.26, 0.06);
+      k.put(new THREE.CylinderGeometry(0.34, 0.27, 0.5, 18, 1, true), paint('#34332f', 0.45, 0.6), 7.1, 0.55, 29.4);
+      k.can(paint('#b5762c', 0.35), 7.1, 0.7, 29.4, 0.32, 0.02);
+      for (let i = 0; i < 4; i++) k.box(paint(i % 2 ? '#e0c260' : '#6f9a3c', 0.6), 7.1 + Math.cos(i * 1.7) * 0.17, 0.72, 29.4 + Math.sin(i * 1.7) * 0.17, 0.09, 0.05, 0.07, i);
+      k.box(wood, 7.25, 0.95, 29.4, 0.04, 0.6, 0.04, 0, -0.4);
+      k.plume(0.18, 0.2, 0, 8, 7.1, 0.9, 29.4);
+    },
+    tomas(k) {
+      k.box(wood, -3.4, 0.74, 25.2, 1.3, 0.05, 0.6);
+      for (const s of [-1, 1]) k.box(dark, -3.4 + s * 0.58, 0.37, 25.2, 0.06, 0.74, 0.54);
+      k.box(paint('#3b4038', 0.6, 0.3), -3.6, 0.96, 25.25, 0.6, 0.38, 0.34);
+      k.box(glow('#ffc864', 1.6), -3.7, 1.02, 25.07, 0.24, 0.1, 0.01);
+      for (const x of [-3.48, -3.4]) k.can(metal, x, 0.9, 25.06, 0.025, 0.04);
+      k.put(new THREE.TorusGeometry(0.1, 0.02, 6, 16, Math.PI), paint('#222422'), -3, 0.83, 25.15, 0, 0.5, 0);
+      // Antena alta: se ve desde la calle.
+      k.can(metal, -2.65, 2.7, 25.5, 0.035, 5.4, 0.02);
+      for (let i = 0; i < 4; i++) k.box(metal, -2.65, 4.1 + i * 0.36, 25.5, 1.3 - i * 0.24, 0.025, 0.025, 0.5);
+      k.box(glow('#ff4a3a', 2.4), -2.65, 5.44, 25.5, 0.06, 0.06, 0.06);
+    },
+    hernan(k) {
+      for (let r = 0; r < 3; r++) for (let i = 0; i < 4 - r; i++) k.put(new THREE.CylinderGeometry(0.11, 0.11, 0.5, 9).rotateX(Math.PI / 2), i % 2 ? dark : wood, 3.95 + i * 0.22 + r * 0.11, 0.12 + r * 0.19, 13.8);
+      k.can(dark, 4.8, 0.32, 13.8, 0.16, 0.64, 0.19);
+      for (let i = 0; i < 6; i++) {
+        const a = i * 1.05;
+        k.box(wood, 4.8 + Math.cos(a) * 0.08, 0.72, 13.8 + Math.sin(a) * 0.08, 0.015, 0.7, 0.015, 0, -Math.cos(a) * 0.1);
+        k.box(paint(i % 2 ? '#c9483a' : '#e4dcc4', 0.9), 4.8 + Math.cos(a) * 0.12, 1.02, 13.8 + Math.sin(a) * 0.12, 0.05, 0.13, 0.01, a);
+      }
+    },
+    blanca(k) {
+      // Telar con la ruana a medio tejer.
+      for (const s of [-1, 1]) k.box(dark, 3.4 + s * 0.66, 0.78, 25.2, 0.08, 1.56, 0.08);
+      for (const y of [0.22, 1.5]) k.box(dark, 3.4, y, 25.2, 1.4, 0.09, 0.09);
+      for (let i = 0; i < 16; i++) k.box(paint('#e4dcc4', 0.95), 2.85 + i * 0.073, 0.86, 25.2, 0.012, 1.2, 0.01);
+      ['#7a2f3a', '#d9c9a0', '#7a2f3a', '#2f5a58', '#d08a3a', '#7a2f3a'].forEach((c, i) => k.box(paint(c, 0.98), 3.4, 0.35 + i * 0.12, 25.2, 1.14, 0.12, 0.035));
+      k.can(paint('#8a6a42', 0.95), 4.35, 0.14, 25.1, 0.2, 0.28, 0.24);
+      ['#7a2f3a', '#2f5a58', '#d08a3a'].forEach((c, i) => k.put(new THREE.SphereGeometry(0.1, 10, 8), paint(c, 0.98), 4.35 + Math.cos(i * 2.1) * 0.1, 0.32, 25.1 + Math.sin(i * 2.1) * 0.1));
+    },
+  };
+
   const chalk = keep(new THREE.MeshBasicMaterial({ color: '#d8cfae', transparent: true, opacity: 0.5, depthWrite: false }));
   const built = {} as Record<ZoneId, { made: THREE.Group; lot: THREE.Group | null }>;
   const merged: MergedWorld[] = [];
@@ -309,9 +369,18 @@ export function buildRefuge(woodMap: THREE.Texture): RefugeVisual {
     built[zone.id] = { made, lot };
   }
 
+  const corners = SURVIVORS.map((s) => {
+    const made = new THREE.Group();
+    corner[s.id](kit(made));
+    merged.push(mergeStatic(made, []));
+    root.add(made);
+    return { id: s.id, made };
+  });
+
   return {
     group: root,
-    show(zones) {
+    show(zones, done) {
+      for (const c of corners) c.made.visible = helped(done, c.id);
       for (const z of REFUGE_ZONES) {
         const on = zones.includes(z.id);
         built[z.id].made.visible = on;

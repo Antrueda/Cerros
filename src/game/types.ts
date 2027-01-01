@@ -303,7 +303,12 @@ export interface HudSnapshot {
   zoneName: string;
   /** El refugio está en este barrio: aquí corre el reloj de la horda. */
   hasShelter: boolean;
-  mapZ: number;
+  /** Lo siguiente por hacer: `angle` en grados desde el centro de la pantalla, hacia la derecha. */
+  goal: { x: number; z: number; label: string; kind: 'encargo' | 'pista' | 'mision' | 'auxilio'; dist: number; angle: number } | null;
+  /** Lo que alguien está diciendo. */
+  talk: { name: string; text: string } | null;
+  /** Marcas de encargos y misiones (ver survivors.ts). */
+  done: string[];
   passagesMinimap: Array<{ x: number; z: number }>;
   contextPrompt: string | null;
   statusBanner: string | null;
@@ -314,7 +319,7 @@ export interface HudSnapshot {
   playerZ: number;
   playerYaw: number;
   enemiesMinimap: Array<{ x: number; z: number; type: EnemyType; alert: number }>;
-  lootMinimap: Array<{ x: number; z: number }>;
+  lootMinimap: Array<{ x: number; z: number; rare?: boolean }>;
   floatingCallouts: FloatingCallout[];
   enemyBars: EnemyBarIndicator[];
   muted: boolean;
