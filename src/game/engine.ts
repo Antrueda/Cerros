@@ -71,9 +71,11 @@ import {
   repairMeleeDurability,
   ceilingAbove,
   GATE_DAMAGE,
-  GATE_OBSTACLE,
+  GATES,
   canCraftAt,
   type VaultTarget,
+  type Gate,
+  type GateId,
   recipePlace,
   inYard,
   repairGate,
@@ -139,6 +141,10 @@ import { LEAP_WARNING, leapAt, planLeap, type Leap } from './trepador';
 import { cableRuns, cacheKnown, CLUES, cornerObstacles, goalsFor, helped, isProgress, MISSION_PH, missionObstacles, MISSIONS, nextGoal, payErrand, pointId, SURVIVORS, type PersonId, type Survivor } from './survivors';
 import { wetGround, type WetGround } from './wetGround';
 import { AutoQuality, JUDGE_EVERY, liveQuality, QUALITY, QUALITY_LEVELS, type QualityChoice, type QualityLevel } from './quality';
+import { GUIDE, GUIDE_FOE, GUIDE_REST } from './guide';
+import { HordeCast } from './hordeCast';
+import { ALLEY_SPAWNS, CIVIL, CIVIL_NAME, gateFor, GOALS, goalOf, goalText, goalWon, SIREN, startGoal, twoGates, type CivilState, type HordeGoal } from './hordes';
+import { firstPad, menuBack, menuMove, menuPress, PAD, PadButtons, stick } from './pad';
 import { BUS } from './traffic';
 import { loadVehicles, type VehicleVisual } from './vehicles';
 import { buildBogotaWorld, CABLE_SIDE, type BuiltWorld } from './worldBuilder';
@@ -147,6 +153,8 @@ const STORAGE_BEST_KEY = 'cerros_ceniza_best_v1';
 const STORAGE_SKILLS_KEY = 'cerros_ceniza_skills_v1';
 const STORAGE_SAVE_KEY = 'cerros_ceniza_save_v1';
 const STORAGE_SENS_KEY = 'cerros_ceniza_sens_v1';
+const STORAGE_GUIDE_KEY = 'cerros_ceniza_guia_v1';
+const STORAGE_VIBRATION_KEY = 'cerros_ceniza_vibracion_v1';
 const STORAGE_QUALITY_KEY = 'cerros_ceniza_quality_v1';
 const STORAGE_AUTO_KEY = 'cerros_ceniza_auto_quality_v1';
 const DEFAULT_PITCH = 0.08;
@@ -230,6 +238,10 @@ interface EnemyEntity {
   leap?: Leap | null;
   id: number;
   prey: Prey;
+  /** La entrada que le tocó, si no es la más cercana. */
+  gate?: GateId;
+  /** Va por el vecino, salvo que le peguen. */
+  hunts?: boolean;
   /** Hasta cuándo no cambia de presa. */
   grudge: number;
   /** En el invitado: lo último que mandó quien lleva la partida, y hasta cuándo manda el golpe propio. */
@@ -521,7 +533,17 @@ export class CerrosGameEngine {
   private bandageUntil = 0;
 
   private wallRunTimer = 0;
-  private gateShake = 0;
+  private gateShake = { porton: 0, callejon: 0 };
+  /** Objetivo de la oleada en curso. Lo lleva quien creó la sala. */
+  private goal: HordeGoal | null = null;
+  /** La última oleada se pasó cumpliendo su objetivo. */
+  private goalDone = false;
+  /** Lo último que se anunció del objetivo, para no repetirlo. */
+  private goalSeen = '';
+  private sirenBeat = 0;
+  /** Primeros minutos guiados: paso en curso y lo que se ha hecho en él. */
+  private guide: { at: number; yaw: number; turned: number; shot: boolean; loot: number; foe: EnemyEntity | null } | null = null;
+  private readonly hordeCast = new HordeCast();
   private wallRunSide: -1 | 1 = 1;
   private wallDir = { x: 0, z: 0 };
   private rollTimer = 0;
@@ -553,6 +575,16 @@ export class CerrosGameEngine {
   private parryCooldown = 0;
   private hitstopTimer = 0;
   private trauma = 0;
+  private vibration = true;
+  /** Lo último que se usó fue el mando. */
+  private padOn = false;
+  private readonly padButtons = new PadButtons();
+  /** Tecla que sostiene cada botón. */
+  private readonly padKeys = new Map<number, string>();
+  private padMoved = false;
+  private padSprint = false;
+  private padHeld = false;
+  private padRepeat = 0;
   private damageFlash = 0;
   private hitMarker = 0;
   private hitMarkerCrit = false;
@@ -691,6 +723,8 @@ export class CerrosGameEngine {
   private me: Prey = { mate: false, x: 0, y: 0, z: 0, crouching: false, inCover: false, inToxic: false, inSmoke: false, quiet: false, gorra: false, age: 'adult' };
   private other: Prey = { ...this.me, mate: true };
   /** A quiénes pueden perseguir ahora los enemigos. */
+  /** El vecino que se está salvando. */
+  private civil: Prey = { ...this.me };
   private preys: Prey[] = [this.me];
 
   // Zero-GC Instanced Particle Pool
@@ -743,6 +777,7 @@ export class CerrosGameEngine {
       if (typeof saved.bestWave === 'number') this.bestWave = saved.bestWave;
       const sens = Number(localStorage.getItem(STORAGE_SENS_KEY));
       if (sens >= 0.2 && sens <= 3) this.mouseSensitivity = sens;
+      this.vibration = localStorage.getItem(STORAGE_VIBRATION_KEY) !== '0';
       const quality = localStorage.getItem(STORAGE_QUALITY_KEY) as QualityLevel;
       if (QUALITY_LEVELS.includes(quality)) this.qualityChoice = quality;
       const last = localStorage.getItem(STORAGE_AUTO_KEY) as QualityLevel;
@@ -854,7 +889,7 @@ export class CerrosGameEngine {
     this.playerRig = buildPlayerCharacter(this.profile, this.textures.contactShadowMap);
     this.playerRig.root.position.set(this.px, this.py, this.pz);
     this.playerRig.root.rotation.y = this.pYaw;
-    this.scene.add(this.playerRig.root, this.people.group, this.blood.group);
+    this.scene.add(this.playerRig.root, this.people.group, this.blood.group, this.hordeCast.group);
     this.loadAvatar();
 
     // Build AI survivor companion Mateo
@@ -1295,6 +1330,7 @@ export class CerrosGameEngine {
     window.addEventListener('blur', this.handleBlur);
     document.addEventListener('visibilitychange', this.handleVisibility);
     document.addEventListener('pointerlockchange', this.handleLockChange);
+    window.addEventListener('pointerdown', this.handlePointer, true);
     const dom = this.renderer.domElement;
     dom.addEventListener('mousedown', this.handleMouseDown);
     window.addEventListener('mouseup', this.handleMouseUp);
@@ -1370,6 +1406,146 @@ export class CerrosGameEngine {
     this.camPitch = clampPitch(this.camPitch + dy * k);
   }
 
+  /** Sacude la cámara y, si se puede, el celular o el mando. */
+  private jolt(power: number) {
+    this.trauma = Math.min(1, this.trauma + power);
+    this.buzz(power);
+  }
+
+  private buzz(power: number) {
+    if (!this.vibration) return;
+    const ms = Math.round(16 + power * 110);
+    const pad = this.padOn ? firstPad() : null;
+    if (pad) void pad.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms * 1.6, strongMagnitude: Math.min(1, power * 1.5), weakMagnitude: Math.min(1, 0.15 + power * 1.8) }).catch(() => {});
+    else if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(ms);
+  }
+
+  public setVibration(on: boolean) {
+    this.vibration = on;
+    try {
+      localStorage.setItem(STORAGE_VIBRATION_KEY, on ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+    this.buzz(0.5);
+    this.emitHud();
+  }
+
+  /** Lee el mando en cada cuadro, también en los menús. */
+  private pollPad(dt: number) {
+    const pad = firstPad();
+    if (!pad) {
+      if (this.padOn) this.usePad(false);
+      return;
+    }
+    const b = this.padButtons;
+    b.read(pad.buttons);
+    const left = stick(pad.axes[0], pad.axes[1]);
+    const right = stick(pad.axes[2], pad.axes[3], 0.14);
+    if (b.any || left.len > 0.3 || right.len > 0.3) this.usePad(true);
+    if (!this.padOn) return;
+    const P = PAD;
+
+    if (this.screen !== 'playing') {
+      for (const code of this.padKeys.values()) this.releaseKey(code);
+      this.padKeys.clear();
+      if (this.padMoved) this.setVirtualMove(0, 0);
+      this.padMoved = false;
+      // Flechas o palanca: un paso y, si se sostiene, se repite.
+      const dx = b.held(P.RIGHT) || left.x > 0.6 ? 1 : b.held(P.LEFT) || left.x < -0.6 ? -1 : 0;
+      const dy = dx ? 0 : b.held(P.DOWN) || left.y > 0.6 ? 1 : b.held(P.UP) || left.y < -0.6 ? -1 : 0;
+      this.padRepeat = dx || dy ? this.padRepeat - dt : 0;
+      if ((dx || dy) && this.padRepeat <= 0) {
+        menuMove(dx, dy);
+        this.padRepeat = this.padHeld ? 0.11 : 0.38;
+        this.padHeld = true;
+      } else if (!dx && !dy) this.padHeld = false;
+      if (b.hit(P.A)) menuPress();
+      else if (b.hit(P.B)) menuBack();
+      else if (b.hit(P.START) && this.screen === 'paused') this.setScreen('playing');
+      else if (b.hit(P.BACK) && this.screen === 'crafting') this.setScreen('playing');
+      return;
+    }
+
+    if (left.len > 0 || this.padMoved) {
+      if (b.hit(P.L3) && !b.held(P.LB)) this.padSprint = !this.padSprint;
+      if (left.len < 0.4) this.padSprint = false;
+      this.setVirtualMove(left.x, -left.y, this.padSprint);
+      this.padMoved = left.len > 0;
+    }
+    // Más rápido al llevar la palanca a fondo, fino cerca del centro.
+    if (right.len > 0) this.turnView(right.x * right.len * dt, right.y * right.len * 0.65 * dt, 3);
+
+    for (const [button, code] of this.padKeys) {
+      if (b.held(button)) continue;
+      this.releaseKey(code);
+      this.padKeys.delete(button);
+    }
+    const press = (button: number, code: string) => {
+      if (!b.hit(button)) return;
+      this.pressKey(code);
+      this.padKeys.set(button, code);
+    };
+    if (b.hit(P.RT) && this.down <= 0) {
+      if (this.grabEnemy) this.struggleGrabEscape();
+      else if (this.buildMode) this.confirmBuildPlacement();
+      else this.tryPrimaryAttack();
+    }
+    if (b.hit(P.LT)) this.setVirtualAim(true);
+    else if (b.up(P.LT)) {
+      this.isAiming = this.isGuarding = false;
+      this.emitHud();
+    }
+    if (b.held(P.LB)) {
+      press(P.A, 'KeyX');
+      press(P.B, 'KeyY');
+      press(P.X, 'KeyT');
+      press(P.Y, 'KeyG');
+      press(P.UP, 'KeyZ');
+      press(P.DOWN, 'KeyU');
+      press(P.LEFT, 'KeyB');
+      press(P.RIGHT, 'KeyN');
+      press(P.RB, 'KeyI');
+      press(P.L3, 'KeyV');
+    } else {
+      press(P.A, 'Space');
+      press(P.B, this.buildMode ? 'KeyB' : 'KeyC');
+      press(P.X, 'KeyR');
+      press(P.RB, 'KeyQ');
+      press(P.UP, 'KeyH');
+      press(P.DOWN, 'KeyK');
+      if (b.hit(P.Y) && (this.down > 0 || this.grabEnemy || this.buildMode || !this.tryExecutionOrStealth())) press(P.Y, 'KeyE');
+      const turn = b.hit(P.RIGHT) ? 1 : b.hit(P.LEFT) ? -1 : 0;
+      if (turn && this.buildMode) {
+        const pieces = ['barricade', 'trap', 'turret'] as const;
+        this.selectBuildPiece(pieces[(pieces.indexOf(this.buildPiece) + turn + 3) % 3]);
+      } else if (turn && this.down <= 0) {
+        const worn = [this.loadout.golpe, this.loadout.corta, this.loadout.larga];
+        this.selectWeapon(worn[(worn.indexOf(this.weapon) + turn + 3) % 3]);
+      }
+    }
+    press(P.R3, 'KeyL');
+    if (b.hit(P.BACK)) this.pressKey('Tab');
+    else if (b.hit(P.START)) this.pressKey('Escape');
+  }
+
+  /** Cambia los avisos entre teclas y botones según lo último que se tocó. */
+  private usePad(on: boolean) {
+    if (on === this.padOn) return;
+    this.padOn = on;
+    this.padSprint = false;
+    if (!on) {
+      for (const code of this.padKeys.values()) this.releaseKey(code);
+      this.padKeys.clear();
+      if (this.padMoved) this.setVirtualMove(0, 0);
+      this.padMoved = this.isAiming = this.isGuarding = false;
+    }
+    document.documentElement.classList.toggle('pad', on);
+    this.emitHud();
+  }
+
+  private handlePointer = () => this.usePad(false);
+
   private handleVisibility = () => {
     if (document.hidden) this.handleBlur();
   };
@@ -1424,6 +1600,7 @@ export class CerrosGameEngine {
     const dy = this.mouseLocked ? e.movementY : this.isDraggingLook ? e.clientY - this.lastPointerY : 0;
     this.lastPointerX = e.clientX;
     this.lastPointerY = e.clientY;
+    if (Math.abs(dx) + Math.abs(dy) > 3) this.usePad(false);
     if (dx !== 0 || dy !== 0) this.turnView(dx, dy, this.mouseLocked ? 0.0022 : 0.0048);
   };
 
@@ -1432,12 +1609,18 @@ export class CerrosGameEngine {
     // Escribiendo el nombre o el código de la sala no se juega.
     if (e.target instanceof HTMLInputElement && e.target.type !== 'range') return;
     const code = e.code;
+    // Los que se fabrican para el mando no cuentan como teclado.
+    if (e.isTrusted) this.usePad(false);
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(code)) {
       if (this.screen === 'playing' || this.screen === 'crafting' || this.screen === 'title') {
         e.preventDefault();
       }
     }
 
+    this.pressKey(code);
+  };
+
+  private pressKey(code: string) {
     if (this.screen === 'title' && !this.room && this.ready >= 1 && (code === 'Enter' || code === 'Space')) {
       this.startGame();
       return;
@@ -1567,17 +1750,19 @@ export class CerrosGameEngine {
       this.repairActiveMelee();
     } else if (code === 'KeyV') {
       this.placeTrap();
+    } else if (code === 'Enter' && this.guide) {
+      this.skipGuide();
     } else if (code === 'KeyN' && this.phase === 'explore') {
       this.triggerHordeWave();
     }
-  };
+  }
 
-  private handleKeyUp = (e: KeyboardEvent) => {
-    this.keys.delete(e.code);
-    if (e.code === 'KeyR' && !this.mouseDownRight) {
-      this.isGuarding = false;
-    }
-  };
+  private handleKeyUp = (e: KeyboardEvent) => this.releaseKey(e.code);
+
+  private releaseKey(code: string) {
+    this.keys.delete(code);
+    if (code === 'KeyR' && !this.mouseDownRight) this.isGuarding = false;
+  }
 
   // === Public API ===
 
@@ -1629,20 +1814,21 @@ export class CerrosGameEngine {
   }
 
   public repairActiveMelee() {
-    if (this.atGate() && this.shelter.integrity < this.shelter.maxIntegrity) {
+    const gate = this.atGate();
+    if (gate && this.shelter[gate.hp] < this.shelter.maxIntegrity) {
       const was = this.shelter;
-      const fix = repairGate(this.inventory, this.shelter);
+      const fix = repairGate(this.inventory, this.shelter, gate);
       if (fix.ok) {
-        const wasDown = this.shelter.integrity <= 0;
+        const wasDown = this.shelter[gate.hp] <= 0;
         this.inventory = fix.inventory;
         // Vuelve a su sitio abierto: así no atrapa a nadie al levantarse.
-        this.shelter = wasDown ? { ...fix.shelter, gateShut: false } : fix.shelter;
+        this.shelter = wasDown ? { ...fix.shelter, [gate.shut]: false } : fix.shelter;
         this.rebuildActiveObstacles();
         gameAudio.placeBuild();
-        this.pYaw = this.pz > SHELTER_GATE.z ? Math.PI : 0;
+        this.pYaw = gate.nx ? (this.px < gate.x ? Math.PI / 2 : -Math.PI / 2) : this.pz > gate.z ? Math.PI : 0;
         this.tellShelter(was);
         this.startAct('reparar', 1.3, 1, null);
-        this.spawnBurst(this.px, 1.2, SHELTER_GATE.z, 0xd0a060, 10, 3);
+        this.spawnBurst(gate.nx ? gate.x : this.px, 1.2, gate.nx ? this.pz : gate.z, 0xd0a060, 10, 3);
       }
       this.showBanner(fix.message);
       this.emitHud();
@@ -1896,61 +2082,75 @@ export class CerrosGameEngine {
     }
   }
 
-  /** El portón está de pie y cerrado. */
-  private gateBlocks() {
-    return this.district.id === 'centro' && this.shelter.gateShut && this.shelter.integrity > 0;
+  /** El portón, o la otra entrada, está de pie y cerrado. */
+  private gateBlocks(g: Gate = GATES[0]) {
+    return this.district.id === 'centro' && this.shelter[g.shut] && this.shelter[g.hp] > 0;
   }
 
-  private atGate() {
-    return this.district.id === 'centro' && Math.abs(this.px - SHELTER_GATE.x) < 3.4 && Math.abs(this.pz - SHELTER_GATE.z) < 2.4 && this.py < 1.5;
+  /** La entrada que se tiene al frente. */
+  private atGate(): Gate | null {
+    if (this.district.id !== 'centro' || this.py >= 1.5) return null;
+    return GATES.find((g) => {
+      const [along, across] = g.nx ? [this.pz - g.z, this.px - g.x] : [this.px - g.x, this.pz - g.z];
+      return Math.abs(along) < g.half + (g.nx ? 0.5 : 0) && Math.abs(across) < 2.4;
+    }) ?? null;
   }
 
-  private toggleGate() {
-    if (this.shelter.integrity <= 0) {
-      this.showBanner('El portón está derribado · Repáralo con [U]');
+  private toggleGate(g: Gate) {
+    const fem = g.id === 'callejon' ? 'a' : 'o';
+    if (this.shelter[g.hp] <= 0) {
+      this.showBanner(`${g.name}: derribad${fem} · Repara con [U]`);
       return;
     }
-    const inTheWay = (x: number, z: number) => Math.abs(x - SHELTER_GATE.x) < 3.4 && Math.abs(z - SHELTER_GATE.z) < 0.7;
-    if (!this.shelter.gateShut && (inTheWay(this.px, this.pz) || (this.mateHere && inTheWay(this.mate!.now!.x, this.mate!.now!.z)) || this.enemies.some((e) => e.state !== 'dead' && inTheWay(e.x, e.z)))) {
-      this.showBanner('Hay alguien en medio del portón');
+    const inTheWay = (x: number, z: number) => {
+      const [along, across] = g.nx ? [z - g.z, x - g.x] : [x - g.x, z - g.z];
+      return Math.abs(along) < g.half + 0.2 && Math.abs(across) < 0.7;
+    };
+    if (!this.shelter[g.shut] && (inTheWay(this.px, this.pz) || (this.mateHere && inTheWay(this.mate!.now!.x, this.mate!.now!.z)) || this.enemies.some((e) => e.state !== 'dead' && inTheWay(e.x, e.z)))) {
+      this.showBanner('Hay alguien en medio de la entrada');
       return;
     }
     const was = this.shelter;
-    this.shelter = { ...this.shelter, gateShut: !this.shelter.gateShut };
+    this.shelter = { ...this.shelter, [g.shut]: !this.shelter[g.shut] };
     this.tellShelter(was);
-    gameAudio.doorCreak(!this.shelter.gateShut);
+    gameAudio.doorCreak(!this.shelter[g.shut]);
     this.rebuildActiveObstacles();
-    this.showBanner(this.shelter.gateShut ? 'Portón cerrado' : 'Portón abierto');
+    this.showBanner(`${g.name} ${this.shelter[g.shut] ? 'cerrad' : 'abiert'}${fem}`);
     this.emitHud();
   }
 
-  private hitGate(e: EnemyEntity) {
-    if (!this.gateBlocks()) return;
-    this.shelter.integrity = Math.max(0, this.shelter.integrity - GATE_DAMAGE[e.type]);
-    this.spawnBurst(e.x, 1.2, SHELTER_GATE.z, 0xb08a52, 7, 2.5);
+  private hitGate(e: EnemyEntity, g: Gate) {
+    if (!this.gateBlocks(g)) return;
+    // Con dos entradas que cuidar, cada una aguanta más.
+    const soft = this.goal && twoGates(this.goal.kind) ? 0.6 : 1;
+    this.shelter[g.hp] = Math.max(0, this.shelter[g.hp] - GATE_DAMAGE[e.type] * soft);
+    this.spawnBurst(g.nx ? g.x : e.x, 1.2, g.nx ? e.z : g.z, 0xb08a52, 7, 2.5);
     gameAudio.meleeHit(e.type === 'bruto' || e.type === 'jefe');
-    this.gateShake = 1;
-    if (this.shelter.integrity > 0) {
-      if (this.allyMode === 'guard' && this.gateCallTimer <= 0 && Math.hypot(this.px - SHELTER_GATE.x, this.pz - SHELTER_GATE.z) > 22) {
+    this.gateShake[g.id] = 1;
+    const left = this.shelter[g.hp];
+    if (left > 0) {
+      // El callejón queda a la vuelta: avisa aunque estés en el portón.
+      if (this.allyMode === 'guard' && this.gateCallTimer <= 0 && Math.hypot(this.px - g.x, this.pz - g.z) > (g.nx ? 8 : 22)) {
         this.gateCallTimer = 12;
-        this.mateoRadio(this.shelter.integrity < this.shelter.maxIntegrity * 0.4 ? '¡El portón no aguanta más, vuelve ya!' : '¡Están golpeando el portón!');
+        this.mateoRadio(left < this.shelter.maxIntegrity * 0.4 ? `¡${g.nx ? 'La puerta del callejón' : 'El portón'} no aguanta más, vuelve ya!` : `¡Están golpeando ${g.the}!`);
       }
       return;
     }
     this.rebuildActiveObstacles();
-    this.trauma = Math.min(1, this.trauma + 0.4);
-    this.showBanner('¡Derribaron el portón! Repáralo con [U]');
+    this.jolt(0.4);
+    this.showBanner(`¡Derribaron ${g.the}! Repara con [U]`);
     this.emitHud();
   }
 
-  /** Quiere entrar y el portón se lo impide, así que lo golpea. */
-  private besieges(e: EnemyEntity) {
-    if (!this.gateBlocks() || inYard(e.x, e.z)) return false;
-    if (e.type === 'saqueador' && !e.disarmed && !e.prey.inSmoke && this.raiderSeesPlayer(e)) return false;
-    const dg = Math.hypot(e.x - SHELTER_GATE.x, e.z - SHELTER_GATE.z);
+  /** Quiere entrar y todo está cerrado: la entrada que golpea. Con una abierta, por ahí se mete. */
+  private besieges(e: EnemyEntity): Gate | null {
+    if (!GATES.every((g) => this.gateBlocks(g)) || inYard(e.x, e.z)) return null;
+    if (e.type === 'saqueador' && !e.disarmed && !e.prey.inSmoke && this.raiderSeesPlayer(e)) return null;
+    const g = gateFor(GATES, e);
+    const dg = Math.hypot(e.x - g.x, e.z - g.z);
     const p = e.prey;
     const dp = Math.hypot(p.x - e.x, p.z - e.z);
-    return inYard(p.x, p.z, p.y > 1 ? 0.8 : 0) || (e.fromWave && dg < dp - 2 && dp > 8);
+    return inYard(p.x, p.z, p.y > 1 ? 0.8 : 0) || (e.fromWave && dg < dp - 2 && dp > 8) ? g : null;
   }
 
   private playerInYard() {
@@ -1978,13 +2178,14 @@ export class CerrosGameEngine {
   }
 
   private animateGate(dt: number) {
-    const down = this.shelter.integrity <= 0;
-    this.gateShake = Math.max(0, this.gateShake - dt * 4);
+    for (const g of GATES) this.gateShake[g.id] = Math.max(0, this.gateShake[g.id] - dt * 4);
     this.world.gateLeaves.forEach((leaf, i) => {
-      const side = i ? -1 : 1;
-      leaf.rotation.y = THREE.MathUtils.damp(leaf.rotation.y, down || this.shelter.gateShut ? 0 : -side * 1.62, 7, dt);
+      const g = GATES[i < 2 ? 0 : 1];
+      const down = this.shelter[g.hp] <= 0;
+      const side = i === 1 ? -1 : 1;
+      leaf.rotation.y = THREE.MathUtils.damp(leaf.rotation.y, down || this.shelter[g.shut] ? 0 : -side * 1.62, 7, dt);
       // Derribado cae hacia adentro y queda en el piso.
-      leaf.rotation.x = THREE.MathUtils.damp(leaf.rotation.x, down ? Math.PI / 2 - 0.03 : 0, 6, dt) + Math.sin(this.simTime * 60) * 0.012 * this.gateShake;
+      leaf.rotation.x = THREE.MathUtils.damp(leaf.rotation.x, down ? Math.PI / 2 - 0.03 : 0, 6, dt) + Math.sin(this.simTime * 60) * 0.012 * this.gateShake[g.id];
       leaf.position.y = down ? 0.09 : 0;
     });
   }
@@ -2020,7 +2221,7 @@ export class CerrosGameEngine {
     list.push(...missionObstacles(this.district.id));
     this.fireSpots().forEach(([x, y, z], i) => list.push({ id: `fuego_${i}`, x, y, z, w: 0.6, d: 0.6, h: 0.9, kind: 'crate' }));
     this.throughGate = this.gateBlocks() ? [...list] : list;
-    if (this.gateBlocks()) list.push(GATE_OBSTACLE);
+    for (const g of GATES) if (this.gateBlocks(g)) list.push(g.obstacle);
     this.activeObstacles = list;
     this.nav = new NavGrid(list);
     this.paths.clear();
@@ -2155,6 +2356,7 @@ export class CerrosGameEngine {
   }
 
   public setScreen(screen: GameScreen) {
+    if (screen === 'title' || screen === 'gameover') this.guide = null;
     this.creatorCloseUp = false;
     this.screen = screen;
     if (screen !== 'playing') gameAudio.silenceAmbience();
@@ -2204,7 +2406,7 @@ export class CerrosGameEngine {
   public struggleGrabEscape() {
     if (!this.grabEnemy) return;
     this.grabProgress = Math.min(1, this.grabProgress + 0.28);
-    this.trauma = Math.min(1, this.trauma + 0.14);
+    this.jolt(0.14);
     gameAudio.grabStruggle();
     if (this.grabProgress >= 1) {
       const e = this.grabEnemy;
@@ -2280,6 +2482,8 @@ export class CerrosGameEngine {
       }
       this.difficulty = snap.difficulty ?? 'superviviente';
       this.startGame();
+      // Quien continúa ya sabe jugar.
+      this.guide = null;
       this.inventory = {
         ...createInitialInventory(),
         ...snap.inventory,
@@ -2390,6 +2594,8 @@ export class CerrosGameEngine {
     this.dayCycle = 0.08;
     this.flashlightOn = true;
     this.syncWeaponVisibility();
+    this.goal = null;
+    this.goalDone = false;
     this.wave = 1;
     this.phase = 'explore';
     this.phaseTimer = 32;
@@ -2415,8 +2621,77 @@ export class CerrosGameEngine {
     this.clearDynamicEntities();
     this.resetWorldEntities();
     this.showBanner(`Explora Bogotá · Dificultad ${DIFFICULTY_META[this.difficulty].label}`);
+    this.guide = null;
+    let learned = true;
+    try { learned = localStorage.getItem(STORAGE_GUIDE_KEY) !== null; } catch { /* sin almacenamiento no se repite en cada partida */ }
+    if (!learned && where === 'centro') this.startGuide();
     this.setScreen('playing');
     this.saveGameState();
+  }
+
+  public startGuide() {
+    if (this.mate || this.room) return;
+    if (this.district.id !== 'centro' || this.phase === 'horde') {
+      this.showBanner('La guía se hace en el refugio y sin horda');
+      return;
+    }
+    this.guide = { at: 0, yaw: this.camYaw, turned: 0, shot: false, loot: this.collected.size, foe: null };
+    this.emitHud();
+  }
+
+  public skipGuide() {
+    if (!this.guide) return;
+    this.endGuide();
+    this.phaseTimer = Math.max(this.phaseTimer, 32);
+    this.showBanner('Guía saltada · Puedes repetirla desde la pausa');
+  }
+
+  private endGuide() {
+    const foe = this.guide?.foe;
+    if (foe && foe.state === 'patrol') {
+      this.removeEnemy(foe);
+      this.enemies.splice(this.enemies.indexOf(foe), 1);
+    }
+    this.guide = null;
+    try { localStorage.setItem(STORAGE_GUIDE_KEY, '1'); } catch { /* sin almacenamiento */ }
+    this.emitHud();
+  }
+
+  /** Mira si ya se hizo lo que pide el paso. La horda espera mientras tanto. */
+  private stepGuide() {
+    const g = this.guide;
+    if (!g) return;
+    this.dynamicEventTimer = Math.max(this.dynamicEventTimer, 20);
+    const step = GUIDE[g.at];
+    g.turned += Math.abs(Math.atan2(Math.sin(this.camYaw - g.yaw), Math.cos(this.camYaw - g.yaw)));
+    g.yaw = this.camYaw;
+    if (step.id === 'sigilo') {
+      if (!g.foe) {
+        g.foe = this.spawnEnemy('errante', GUIDE_FOE.x, GUIDE_FOE.z, false);
+        g.foe.hp = g.foe.maxHp = 40;
+      }
+      // No se voltea solo: lo que se practica es llegarle por detrás.
+      if (g.foe.state === 'patrol') g.foe.yaw = GUIDE_FOE.yaw;
+    }
+    const done = {
+      mirar: () => g.turned > 0.9,
+      caminar: () => Math.hypot(this.px - WORKBENCH_POS.x, this.pz - WORKBENCH_POS.z) < 3,
+      disparar: () => g.shot,
+      trepar: () => this.py > 0.7,
+      recoger: () => this.collected.size > g.loot || !this.lootNodes.some((l) => !l.collected && inYard(l.x, l.z)),
+      sigilo: () => g.foe?.state === 'dead' || !this.enemies.includes(g.foe!),
+      cerrar: () => this.playerInYard() && GATES.every((d) => this.gateBlocks(d)),
+    }[step.id]();
+    if (!done) return;
+    g.at += 1;
+    Object.assign(g, { turned: 0, shot: false, loot: this.collected.size });
+    gameAudio.tapePickup();
+    this.buzz(0.2);
+    if (g.at < GUIDE.length) return this.emitHud();
+    g.foe = null;
+    this.endGuide();
+    this.phaseTimer = GUIDE_REST;
+    this.say('Mateo', `Ya sabes lo básico. En unos ${GUIDE_REST} segundos llega la primera horda: busca provisiones y vuelve a defender el portón.`);
   }
 
   private workbench(): HudSnapshot['workbench'] {
@@ -2543,9 +2818,142 @@ export class CerrosGameEngine {
     // Shift atmosphere dramatically toward night/rain storm on later waves!
     if (this.wave >= 2) this.dayCycle = Math.max(this.dayCycle, 0.56);
     gameAudio.hordeHorn();
+    if (this.guide) this.endGuide();
+    this.goal = startGoal(this.wave);
+    this.goalDone = false;
     this.spawnWaveEnemies(this.wave);
-    this.showBanner(`Oleada ${this.wave}: ¡Defiende el portón del Refugio!`);
+    this.announceWave();
     this.emitHud();
+  }
+
+  private announceWave() {
+    const g = GOALS[goalOf(this.wave)];
+    this.goalSeen = '';
+    this.sirenBeat = 0;
+    this.buzz(0.6);
+    this.showBanner(`Oleada ${this.wave}: ${g.call}`);
+    if (g.radio) this.say('Mateo', g.radio);
+  }
+
+  /** Refuerzos de la sirena y camino del vecino. Solo donde se lleva la partida. */
+  private stepGoal(dt: number, alive: number) {
+    const g = this.goal;
+    if (!g) return;
+    if (g.siren?.on && (g.siren.next -= dt) <= 0) {
+      g.siren.next = SIREN.every;
+      if (alive < SIREN.most) {
+        const far = [...ENEMY_SPAWN_POINTS].sort((a, b) => Math.hypot(b.x - this.px, b.z - this.pz) - Math.hypot(a.x - this.px, a.z - this.pz));
+        const at = far[Math.floor(Math.random() * 3)];
+        this.spawnEnemy(Math.random() < 0.2 ? 'chasqueador' : 'errante', at.x, at.z, true);
+      }
+    }
+    if (g.civil) this.stepCivil(g.civil, dt, alive);
+  }
+
+  private stepCivil(c: CivilState, dt: number, alive: number) {
+    if (c.state === 'muerto') return;
+    if (c.state === 'oculto') {
+      const before = c.wait;
+      c.wait -= dt;
+      if (before > 0 && c.wait <= 0) {
+        this.mateoRadio(`¡Ya vieron a ${CIVIL_NAME}, corre!`);
+        const far = (e: EnemyEntity) => Math.hypot(e.x - c.x, e.z - c.z);
+        for (const e of this.enemies.filter((o) => o.state !== 'dead' && o.fromWave).sort((a, b) => far(a) - far(b)).slice(0, CIVIL.hunters)) e.hunts = true;
+      }
+    }
+    // Sin nadie que lo persiga, termina de llegar solo.
+    if (alive === 0) c.state = 'salvo';
+    if (c.state === 'oculto') return;
+    const lead = c.mate && this.mateHere ? this.mate!.now! : { x: this.px, y: this.py, z: this.pz };
+    const to = c.state === 'salvo' ? { x: 1.5, y: 0, z: 21.5 } : lead;
+    if (Math.hypot(to.x - c.x, to.z - c.z) > (c.state === 'salvo' ? 0.4 : 1.7)) {
+      const res = this.walkStep(c, to, c.state === 'salvo' ? 'patio' : 'guia', CIVIL.pace * dt, 0.4);
+      c.x = res.x;
+      c.z = res.z;
+      c.y = THREE.MathUtils.damp(c.y, res.floorY, 10, dt);
+      c.yaw = res.yaw;
+    }
+    if (c.state === 'sigue' && inYard(c.x, c.z)) c.state = 'salvo';
+  }
+
+  private hurtCivil(e: EnemyEntity) {
+    const c = this.goal?.civil;
+    if (!c || c.hp <= 0) return;
+    c.hp -= e.damage * CIVIL.share;
+    this.hordeCast.hurt(Math.sin(e.yaw), Math.cos(e.yaw));
+    this.spawnBurst(c.x, c.y + 1.2, c.z, 0xc4362d, 8, 2.6);
+    gameAudio.meleeHit(false);
+    if (c.hp <= 0) c.state = 'muerto';
+    this.snapCount = 0;
+  }
+
+  /** El objetivo en pantalla, igual para los dos: lo dibuja, lo hace sonar y anuncia cada cambio. */
+  private showGoal(dt: number) {
+    if (goalOf(this.wave) === 'vecino' && this.district.id === 'centro') this.hordeCast.load();
+    const g = this.district.id === 'centro' ? this.goal : null;
+    this.hordeCast.update(dt, this.simTime, g, this.px, this.pz, this.footing);
+    if (!g) return;
+    if (g.siren?.on && (this.sirenBeat -= dt) <= 0) {
+      this.sirenBeat = 2.6;
+      gameAudio.siren(Math.hypot(g.siren.x - this.px, g.siren.z - this.pz));
+    }
+    const now = `${g.siren?.on ?? ''}${g.civil?.state ?? ''}`;
+    if (now === this.goalSeen) return;
+    const first = this.goalSeen === '';
+    this.goalSeen = now;
+    if (first) return;
+    if (g.siren && !g.siren.on) {
+      gameAudio.electricZap();
+      this.spawnBurst(g.siren.x, 1.3, g.siren.z, 0xffc864, 18, 3.6);
+      this.showBanner('Sirena apagada: ya no llegan más');
+    } else if (g.civil?.state === 'sigue') this.say(CIVIL_NAME, '¡Gracias a Dios! Voy detrás tuyo, no me dejes solo.');
+    else if (g.civil?.state === 'salvo') {
+      gameAudio.heal();
+      this.showBanner(`${CIVIL_NAME} llegó al refugio`);
+    } else if (g.civil?.state === 'muerto') this.say('Mateo', `Alcanzaron a ${CIVIL_NAME}… No había más que hacer. Sigue peleando.`);
+    this.emitHud();
+  }
+
+  /** Lo que se puede hacer aquí por el objetivo de la horda. */
+  private goalHere(): { prompt: string; use: () => void } | null {
+    const { siren, civil } = (this.district.id === 'centro' && this.goal) || { siren: null, civil: null };
+    const near = (p: { x: number; z: number }, r: number) => Math.hypot(this.px - p.x, this.pz - p.z) < r && this.py < 1.5;
+    if (siren?.on && near(siren, SIREN.near)) return { prompt: '[E] Apagar la sirena', use: () => {
+      this.pYaw = Math.atan2(siren.x - this.px, siren.z - this.pz);
+      if (this.startAct('reparar', SIREN.off, 0.96, () => { if (near(siren, SIREN.near + 0.4)) this.advanceGoal('sirena', false); })) this.showBanner('Quédate quieto mientras la apagas');
+    } };
+    if (civil?.state === 'oculto' && near(civil, CIVIL.near)) return { prompt: `[E] Ayudar a ${CIVIL_NAME}`, use: () => this.advanceGoal('vecino', false) };
+    return null;
+  }
+
+  private advanceGoal(what: 'sirena' | 'vecino', mate: boolean) {
+    if (this.guest) return this.send({ t: 'goal', what });
+    const g = this.goal;
+    if (what === 'sirena' && g?.siren) g.siren.on = false;
+    else if (what === 'vecino' && g?.civil?.state === 'oculto') Object.assign(g.civil, { state: 'sigue', mate });
+    this.snapCount = 0;
+  }
+
+  private goalPrize() {
+    this.skillPoints += 1;
+    this.score += 250;
+    for (const [k, n] of [['bandages', 1], ['pistolAmmo', 6], ['wood', 1], ['scrap', 1]] as const) this.inventory[k] += n;
+    gameAudio.radioChime();
+  }
+
+  /** Hacia dónde señala la flecha durante la horda. */
+  private hordeSpot(): { x: number; y?: number; z: number; label: string } | null {
+    const g = this.goal;
+    if (!g) return null;
+    if (g.siren?.on) return { ...g.siren, label: 'Apagar la sirena' };
+    if (g.civil?.state === 'oculto') return { ...g.civil, label: `Buscar a ${CIVIL_NAME}` };
+    if (g.civil?.state === 'sigue') return { ...SHELTER_GATE, label: `Llevar a ${CIVIL_NAME} al refugio` };
+    if (twoGates(g.kind)) {
+      // La que más golpes lleva, si no se está ya al lado.
+      const worst = [...GATES].sort((a, b) => this.shelter[a.hp] - this.shelter[b.hp])[0];
+      if (this.shelter[worst.hp] < this.shelter.maxIntegrity * 0.9 && Math.hypot(worst.x - this.px, worst.z - this.pz) > 7) return { x: worst.x, z: worst.z, label: worst.name };
+    }
+    return null;
   }
 
   /** La que está en la mano ahora mismo: a mitad de un cambio, ninguna. */
@@ -2871,13 +3279,18 @@ export class CerrosGameEngine {
   }
 
   private goalHud() {
-    if (this.phase === 'horde' || this.activeZipline) return null;
+    if (this.activeZipline) return null;
+    const lesson = this.guide && GUIDE[this.guide.at];
+    const urgent = this.phase === 'horde' ? this.hordeSpot()
+      : lesson ? (this.guide!.foe && lesson.id === 'sigilo' ? { x: this.guide!.foe.x, z: this.guide!.foe.z, label: lesson.title } : lesson.spot ? { ...lesson.spot, label: lesson.title } : null) : null;
+    if (lesson && !urgent) return null;
+    if (this.phase === 'horde' && !urgent) return null;
     if (this.benchGoal && Math.hypot(this.benchGoal.x - this.px, this.benchGoal.z - this.pz) < 2.8) this.benchGoal = null;
-    const g = this.benchGoal ? { ...this.benchGoal, kind: 'mesa' as const, label: 'Mesa de trabajo' } : nextGoal(goalsFor(this.district.id, this.collected, this.foundNotes, this.district.loot), this.px, this.pz);
+    const g = urgent ? { ...urgent, kind: 'mision' as const } : this.benchGoal ? { ...this.benchGoal, kind: 'mesa' as const, label: 'Mesa de trabajo' } : nextGoal(goalsFor(this.district.id, this.collected, this.foundNotes, this.district.loot), this.px, this.pz);
     if (!g) return null;
     if (this.hold) Object.assign(g, MISSIONS[this.district.id].points[this.hold.i], { kind: 'mision', label: `Aguanta junto al motor · ${Math.ceil(this.hold.left)} s` });
     // Al limpiar un lugar, la meta es el infectado del encargo que quede más cerca.
-    const foe = g.kind === 'encargo' && this.enemies.filter((e) => e.errand && e.state !== 'dead').sort((a, b) => Math.hypot(a.x - this.px, a.z - this.pz) - Math.hypot(b.x - this.px, b.z - this.pz))[0];
+    const foe = !urgent && g.kind === 'encargo' && this.enemies.filter((e) => e.errand && e.state !== 'dead').sort((a, b) => Math.hypot(a.x - this.px, a.z - this.pz) - Math.hypot(b.x - this.px, b.z - this.pz))[0];
     if (foe && g.label === SURVIVORS.find((s) => s.id === foe.errand)!.task) { g.x = foe.x; g.y = foe.y; g.z = foe.z; }
     const dx = g.x - this.px;
     const dz = g.z - this.pz;
@@ -2973,14 +3386,18 @@ export class CerrosGameEngine {
     let idx = 0;
     for (const group of comp) {
       for (let i = 0; i < group.count; i++) {
-        const pt = ENEMY_SPAWN_POINTS[idx % ENEMY_SPAWN_POINTS.length];
+        // Con dos entradas, uno de cada dos da la vuelta por el callejón.
+        const alley = twoGates(goalOf(wave)) && group.type !== 'jefe' && idx % 2 === 1;
+        const [ax, az] = ALLEY_SPAWNS[(idx >> 1) % ALLEY_SPAWNS.length];
+        const pt = alley ? { x: ax, z: az } : ENEMY_SPAWN_POINTS[idx % ENEMY_SPAWN_POINTS.length];
         idx++;
-        this.spawnEnemy(
+        const e = this.spawnEnemy(
           group.type,
-          pt.x + (Math.random() - 0.5) * 4,
+          pt.x + (Math.random() - 0.5) * (alley ? 1.5 : 4),
           pt.z + (Math.random() - 0.5) * 4,
           true
         );
+        if (alley) e.gate = 'callejon';
       }
     }
   }
@@ -3144,7 +3561,7 @@ export class CerrosGameEngine {
       s.hit = true;
       if (s.loud) gameAudio.execution();
       else gameAudio.stealthKill();
-      this.trauma = Math.min(1, this.trauma + (s.loud ? 0.55 : 0.3));
+      this.jolt(s.loud ? 0.55 : 0.3);
       this.hitstopTimer = s.f.choke ? 0 : 0.08;
       if (!s.f.choke) {
         if (isBlade(s.weapon)) gameAudio.gash();
@@ -3233,6 +3650,8 @@ export class CerrosGameEngine {
       })) this.showBanner('Quédate quieto mientras lo levantas');
       return;
     }
+    const duty = this.goalHere();
+    if (duty) return duty.use();
     if (this.tryExecutionOrStealth()) return;
     const way = this.nearPassage();
     if (way) {
@@ -3319,8 +3738,9 @@ export class CerrosGameEngine {
         return;
       }
     }
-    if (this.atGate()) {
-      this.toggleGate();
+    const gate = this.atGate();
+    if (gate) {
+      this.toggleGate(gate);
       return;
     }
     if (this.atArmory()) {
@@ -3548,7 +3968,7 @@ export class CerrosGameEngine {
       if (isBlade(this.weapon)) gameAudio.gash();
       // Todo se frena un instante en el contacto: ahí se siente el peso.
       this.hitstopTimer = (heavy ? 0.1 : 0.06) + (killed ? 0.05 : 0);
-      this.trauma = Math.min(1, this.trauma + (heavy ? 0.5 : 0.28));
+      this.jolt(heavy ? 0.5 : 0.28);
       const side = this.swingMove.side;
       this.kickYaw = side * (heavy ? 0.03 : 0.016);
       this.kickRoll = side * (heavy ? 0.035 : 0.018);
@@ -3678,7 +4098,8 @@ export class CerrosGameEngine {
     this.recoil += spec.recoil;
     this.camPitch = clampPitch(this.camPitch - spec.recoil * 0.35);
     this.bloom = Math.min(1, this.bloom + 0.35);
-    this.trauma = Math.min(1, this.trauma + (weapon === 'shotgun' ? 0.32 : 0.1));
+    this.jolt(weapon === 'shotgun' ? 0.32 : 0.1);
+    if (this.guide) this.guide.shot = true;
     if (spec.magSize === 1) this.startReload();
     this.emitHud();
   }
@@ -4178,6 +4599,8 @@ export class CerrosGameEngine {
     if (this.grabEnemy) {
       return '[Espacio / E] ¡Escapa del agarre!';
     }
+    const duty = this.goalHere();
+    if (duty) return duty.prompt;
     const way = this.nearPassage();
     if (way) return this.phase === 'horde' ? 'Paso cerrado mientras dure la horda' : `[E] Ir a ${way.label}`;
     for (const zDef of this.district.ziplines) {
@@ -4218,10 +4641,12 @@ export class CerrosGameEngine {
       const dv = this.world.doorVisuals.find((d) => d.def.id === nearDoorDef.id);
       return dv?.isOpen ? `[E] Cerrar ${nearDoorDef.label}` : `[E] Abrir ${nearDoorDef.label}`;
     }
-    if (this.atGate()) {
-      const fix = this.shelter.integrity < this.shelter.maxIntegrity ? '[U] Reparar portón (1 madera, 1 chatarra)' : '';
-      if (this.shelter.integrity <= 0) return fix;
-      return `[E] ${this.shelter.gateShut ? 'Abrir' : 'Cerrar'} portón${fix && ` · ${fix}`}`;
+    const gate = this.atGate();
+    if (gate) {
+      const what = gate.nx ? 'puerta' : 'portón';
+      const fix = this.shelter[gate.hp] < this.shelter.maxIntegrity ? `[U] Reparar ${what} (1 madera, 1 chatarra)` : '';
+      if (this.shelter[gate.hp] <= 0) return fix;
+      return `[E] ${this.shelter[gate.shut] ? 'Abrir' : 'Cerrar'} ${what}${fix && ` · ${fix}`}`;
     }
     if (this.atArmory() || this.workbench() === 'mesa') return '[E] Mesa de trabajo: mejoras y habilidades';
     if (this.atWardrobe()) return '[E] Armario: cambiarse de ropa';
@@ -4282,6 +4707,7 @@ export class CerrosGameEngine {
     }
 
     this.updateAtmosphereAndRain(dt);
+    this.pollPad(Math.min(rawDt, 0.1));
 
     if (this.live && !this.traveling) {
       if (this.hitstopTimer > 0) {
@@ -4346,6 +4772,7 @@ export class CerrosGameEngine {
     }
 
     this.animateGate(dt);
+    if (this.live) this.showGoal(dt);
     this.refuge?.update(this.simTime);
     this.bonfires?.update(this.simTime);
 
@@ -4716,7 +5143,7 @@ export class CerrosGameEngine {
           // Sin correr no rueda: cae agachado y apoya la mano.
           this.landHard = true;
           this.landTimer = LAND.hard;
-          this.trauma = Math.min(1, this.trauma + 0.15);
+          this.jolt(0.15);
           gameAudio.landingRoll();
           this.spawnBurst(this.px, this.floorY + 0.1, this.pz, 0x9b927d, 10, 2.5);
         } else if (!this.grounded && dropH >= 2.2) {
@@ -4774,7 +5201,7 @@ export class CerrosGameEngine {
       this.electricZapCooldown = 0.65;
       this.hp -= this.perk('botas') ? 5 : 9;
       this.damageFlash = 0.65;
-      this.trauma = Math.min(1, this.trauma + 0.35);
+      this.jolt(0.35);
       gameAudio.electricZap();
       this.spawnBurst(this.px, this.py + 0.9, this.pz, 0x62d4ff, 12, 4.0);
       this.addCallout(this.px, this.py + 2.0, this.pz, '¡CHOQUE ELÉCTRICO!', 'disarm');
@@ -4870,28 +5297,39 @@ export class CerrosGameEngine {
       if (this.phase === 'explore' && this.district.id === 'centro') this.phaseTimer = Math.max(0, this.phaseTimer - dt);
     } else if (this.phase === 'explore') {
       // Lejos del refugio el reloj de la horda se detiene, para explorar sin apuro.
-      if (this.district.id === 'centro') this.phaseTimer -= dt;
+      if (this.guide) this.stepGuide();
+      else if (this.district.id === 'centro') this.phaseTimer -= dt;
+      // El vecino termina de llegar aunque ya no quede nadie.
+      this.stepGoal(dt, 0);
       if (this.phaseTimer <= 0) this.triggerHordeWave();
     } else if (this.phase === 'horde') {
       const aliveWave = this.enemies.filter((e) => e.state !== 'dead' && e.fromWave).length;
-      if (aliveWave === 0) {
+      this.stepGoal(dt, aliveWave);
+      if (aliveWave === 0 && !this.goal?.siren?.on) {
         if (this.wave >= this.maxWaves) {
           this.triggerGameOver(true);
           return;
         }
+        this.goalDone = Boolean(this.goal && goalWon(this.goal, this.shelter));
+        const aim = GOALS[goalOf(this.wave)].name;
+        if (this.goalDone) this.goalPrize();
         this.wave += 1;
         this.phase = 'explore';
         this.phaseTimer = 28 + (this.hasZone('vigia') ? VIGIA_SECONDS : 0);
         this.harvest();
         if (helped(this.collected, 'abelardo')) {
-          const fallen = this.shelter.integrity <= 0;
-          this.shelter.integrity = Math.min(this.shelter.maxIntegrity, this.shelter.integrity + Math.round(this.shelter.maxIntegrity * 0.3));
-          if (fallen) { this.shelter.gateShut = false; this.rebuildActiveObstacles(); }
+          const s = this.shelter;
+          for (const g of GATES) {
+            // Lo derribado se levanta abierto, para no atrapar a nadie.
+            if (s[g.hp] <= 0) s[g.shut] = false;
+            s[g.hp] = Math.min(s.maxIntegrity, s[g.hp] + Math.round(s.maxIntegrity * 0.3));
+          }
+          this.rebuildActiveObstacles();
         }
         const help = SURVIVORS.filter((s) => ['rosa', 'hernan', 'abelardo', 'wilmer'].includes(s.id) && helped(this.collected, s.id)).map((s) => s.name);
         this.score += Math.round(200 * DIFFICULTY_META[this.difficulty].scoreMult);
         this.saveGameState();
-        this.showBanner(`Oleada superada · Partida guardada (Oleada ${this.wave})${this.hasZone('huerta') ? ' · Huerta: +2 hierbas, +1 vendaje' : ''}${help.length ? ` · Ayudaron: ${help.join(', ')}` : ''}`);
+        this.showBanner(`Oleada superada${this.goalDone ? ` · Objetivo cumplido: ${aim.toLowerCase()} (+1 PH y provisiones)` : ''} · Partida guardada (Oleada ${this.wave})${this.hasZone('huerta') ? ' · Huerta: +2 hierbas, +1 vendaje' : ''}${help.length ? ` · Ayudaron: ${help.join(', ')}` : ''}`);
         this.emitHud();
       }
     }
@@ -5841,8 +6279,9 @@ export class CerrosGameEngine {
           e.state = 'attack';
           e.stateTimer = 0.2;
 
-          if (this.besieges(e)) {
-            this.hitGate(e);
+          const gate = this.besieges(e);
+          if (gate) {
+            this.hitGate(e, gate);
             e.chargeVx = e.chargeVz = 0;
           } else if (e.type === 'saqueador' && !e.disarmed) {
             gameAudio.gunshot('raider');
@@ -5869,7 +6308,7 @@ export class CerrosGameEngine {
           e.x = res.x;
           e.z = res.z;
           for (const p of this.preys) {
-            if (e.stateTimer <= 0 || Math.hypot(p.x - e.x, p.z - e.z) >= 1.55 || (!p.mate && this.dodgeTimer > 0) || !this.canStrike(e, p)) continue;
+            if (e.stateTimer <= 0 || Math.hypot(p.x - e.x, p.z - e.z) >= 1.55 || (p === this.me && this.dodgeTimer > 0) || !this.canStrike(e, p)) continue;
             this.assault(e, 'embiste', p);
             e.stateTimer = 0;
           }
@@ -5885,9 +6324,9 @@ export class CerrosGameEngine {
         if (e.stateTimer <= 0) e.state = 'chase';
       } else if (e.state === 'chase') {
         const targetShelter = this.besieges(e);
-        let tx = targetShelter ? SHELTER_GATE.x : prey.x;
+        let tx = targetShelter ? targetShelter.x + targetShelter.nx * 0.95 : prey.x;
         // Los separadores de afuera dejan un solo paso: se golpea desde ahí.
-        let tz = targetShelter ? SHELTER_GATE.z - 0.95 : prey.z;
+        let tz = targetShelter ? targetShelter.z + targetShelter.nz * 0.95 : prey.z;
         // Tactical flanking for human raiders when engaging the player
         if (e.type === 'saqueador' && !e.disarmed && !targetShelter && distP < 17 && distP > 6.5) {
           const flank = computeFlankTarget(e.x, e.z, prey.x, prey.z, e.id % 2 === 0 ? 1 : -1, 9.2);
@@ -5899,7 +6338,7 @@ export class CerrosGameEngine {
           tz = prey.z;
         }
         const d = Math.hypot(tx - e.x, tz - e.z);
-        let faceYaw = targetShelter ? Math.atan2(tx - e.x, SHELTER_GATE.z - e.z) : Math.atan2(dxP, dzP);
+        let faceYaw = targetShelter ? Math.atan2(targetShelter.nx ? targetShelter.x - e.x : tx - e.x, targetShelter.z - e.z) : Math.atan2(dxP, dzP);
 
         const attackRange = targetShelter ? (e.type === 'jefe' ? 2.7 : 1.85) : e.type === 'saqueador' && !e.disarmed ? 13.5 : e.type === 'bruto' ? 6.8 : e.type === 'jefe' ? 2.7 : 1.85;
         const raiderBlind = !targetShelter && e.type === 'saqueador' && !e.disarmed && (prey.inSmoke || !this.raiderSeesPlayer(e));
@@ -5922,7 +6361,7 @@ export class CerrosGameEngine {
         } else if ((e.type === 'saqueador' && !targetShelter ? distP : d) > attackRange || raiderBlind || (outOfReach && d > 0.9)) {
           if (e.trip <= 0 && e.type !== 'saqueador' && (e.tripIn -= dt) < 0 && !e.climb && distP > 3.2) this.tripUp(e);
           const spd = e.speed * e.shamble.pace * floodSlow * stairPace(e.track.slope) * (e.trip > 0 ? 0.35 : 1);
-          const res = this.walkStep(e, { x: tx, y: targetShelter ? 0 : prey.y, z: tz }, targetShelter ? 'porton' : prey.mate ? 'socio' : 'jugador', spd * dt, e.type === 'jefe' ? 0.68 : 0.45);
+          const res = this.walkStep(e, { x: tx, y: targetShelter ? 0 : prey.y, z: tz }, targetShelter?.id ?? (prey.mate ? 'socio' : prey === this.civil ? 'vecino' : 'jugador'), spd * dt, e.type === 'jefe' ? 0.68 : 0.45);
           // El vigía no se baja de su techo por perseguir a nadie.
           if (e.type !== 'saqueador' || e.y - floorUnder(res.x, res.z, e.y + 0.4, this.activeObstacles) < 1.2) {
             e.x = res.x;
@@ -5969,7 +6408,7 @@ export class CerrosGameEngine {
     }
     this.damageFlash = 0.75;
     this.avatar?.flinch(-Math.sin(this.pYaw), -Math.cos(this.pYaw), 0.4);
-    this.trauma = Math.min(1, this.trauma + 0.55);
+    this.jolt(0.55);
     this.hitstopTimer = 0.04;
     gameAudio.playerHurt();
     this.spawnBurst(this.px, this.py + 1.2, this.pz, 0xc4362d, 10, 3.2);
@@ -6231,8 +6670,10 @@ export class CerrosGameEngine {
       isReloading: this.reloadTimer > 0,
       reticleGap: Math.round(THREE.MathUtils.clamp(Math.tan(spread) * pxPerTan, 4, 120)),
       aimBlocked: Boolean(ranged && this.isAiming && this.traceShot(this.getAimDir(), WEAPON_META[ranged].range).blocked),
-      needsMouseLock: this.screen === 'playing' && !this.mouseLocked && this.canLockMouse,
+      needsMouseLock: !this.padOn && this.screen === 'playing' && !this.mouseLocked && this.canLockMouse,
       mouseSensitivity: this.mouseSensitivity,
+      pad: !this.padOn ? null : /054c|sony|dualsense|dualshock|playstation/i.test(firstPad()?.id ?? '') ? 'sony' : 'xbox',
+      vibration: this.padOn || ('vibrate' in navigator && window.matchMedia('(pointer: coarse)').matches) ? this.vibration : null,
       quality: this.quality,
       ready: this.ready,
       qualityChoice: this.qualityChoice,
@@ -6264,6 +6705,9 @@ export class CerrosGameEngine {
       talk: this.talk && { name: this.talk.name, text: this.talk.text },
       done: [...this.collected].filter(isProgress),
       passagesMinimap: this.district.passages,
+      objective: this.district.id !== 'centro' ? null : this.phase === 'horde' ? (this.goal && goalText(this.goal, this.shelter)) : `Sigue: ${GOALS[goalOf(this.wave)].name.toLowerCase()}`,
+      guide: this.guide ? { n: this.guide.at + 1, of: GUIDE.length, title: GUIDE[this.guide.at].title, how: GUIDE[this.guide.at].how } : null,
+      canGuide: !this.guide && !this.room && this.district.id === 'centro' && this.phase === 'explore',
       contextPrompt: this.screen === 'playing' ? this.getContextPrompt() : null,
       statusBanner: this.statusBanner,
       damageFlash: this.damageFlash,
@@ -6457,7 +6901,7 @@ export class CerrosGameEngine {
       wave: this.wave, phase: this.phase, timer: this.phaseTimer, day: this.dayCycle, shelter: this.shelter,
       radio: [this.radioMissionIndex, this.radioMission.progress, this.radioMissionsDone],
       ally: { x: this.allyX, y: this.allyY, z: this.allyZ, yaw: this.allyYaw, away: this.allyAway, fixing: this.allyFixing, doing: this.allyDoing },
-      cabinUp: this.cabinUp,
+      cabinUp: this.cabinUp, goal: this.goal, won: this.goalDone,
     };
   }
 
@@ -6536,17 +6980,20 @@ export class CerrosGameEngine {
   private takeShared(w: Shared) {
     if (w.phase === 'horde' && this.phase !== 'horde') {
       gameAudio.hordeHorn();
-      this.showBanner(`Oleada ${w.wave}: ¡Defiende el portón del Refugio!`);
+      this.wave = w.wave;
+      this.announceWave();
     } else if (w.wave > this.wave && w.phase === 'explore') {
       this.harvest();
       this.score += Math.round(200 * DIFFICULTY_META[this.difficulty].scoreMult);
-      this.showBanner(`Oleada superada · Sigue la ${w.wave}`);
+      if (w.won) this.goalPrize();
+      this.showBanner(`Oleada superada${w.won ? ' · Objetivo cumplido (+1 PH y provisiones)' : ''} · Sigue la ${w.wave}`);
     }
     this.wave = w.wave;
     this.phase = w.phase;
     this.phaseTimer = w.timer;
     if (Math.abs(w.day - this.dayCycle) > 0.02) this.dayCycle = w.day;
     if (this.simTime >= this.shelterHold) this.applyShelter(w.shelter);
+    this.goal = w.goal ?? null;
     this.allyNet = w.ally;
     if (!this.activeZipline?.cabin && !this.mateRide && !this.together && JSON.stringify(w.cabinUp) !== JSON.stringify(this.cabinUp)) {
       this.cabinUp = w.cabinUp ?? {};
@@ -6562,11 +7009,12 @@ export class CerrosGameEngine {
   private applyShelter(next: ShelterState) {
     const was = this.shelter;
     this.shelter = { ...was, ...next };
-    if (next.integrity < was.integrity) this.gateShake = 1;
+    for (const g of GATES) if (next[g.hp] < was[g.hp]) this.gateShake[g.id] = 1;
     this.world.turretGroup.visible = this.shelter.turretBuilt;
     this.world.floodlight.intensity = 18 + this.shelter.floodlightLevel * 10;
-    if (was.gateShut !== this.shelter.gateShut || was.integrity > 0 !== this.shelter.integrity > 0 || was.zones.length !== this.shelter.zones.length) {
-      if (was.gateShut !== this.shelter.gateShut) gameAudio.doorCreak(!this.shelter.gateShut);
+    const moved = GATES.find((g) => was[g.shut] !== this.shelter[g.shut]);
+    if (moved || GATES.some((g) => was[g.hp] > 0 !== this.shelter[g.hp] > 0) || was.zones.length !== this.shelter.zones.length) {
+      if (moved) gameAudio.doorCreak(!this.shelter[moved.shut]);
       this.rebuildActiveObstacles();
     }
   }
@@ -6575,10 +7023,10 @@ export class CerrosGameEngine {
   private tellShelter(was: ShelterState) {
     // Quien lleva la partida lo manda en la próxima foto.
     if (!this.guest) { this.snapCount = 0; return; }
-    const { integrity, ...rest } = this.shelter;
+    const { integrity, sideHp, ...rest } = this.shelter;
     const set = Object.fromEntries(Object.entries(rest).filter(([k, v]) => was[k as keyof ShelterState] !== v));
     this.shelterHold = this.simTime + 1;
-    this.send({ t: 'shelter', set, fix: integrity - was.integrity });
+    this.send({ t: 'shelter', set, fix: integrity - was.integrity, side: sideHp - was.sideHp });
   }
 
   private takeFoes(rows: FoeRow[], at: number) {
@@ -6687,17 +7135,19 @@ export class CerrosGameEngine {
       Object.assign(this.other, { x: s.x, y: s.y, z: s.z, ...s.seen });
       if (!s.down) this.preys.push(this.other);
     }
+    const c = this.goal?.civil;
+    if (c && (c.state === 'sigue' || (c.state === 'oculto' && c.wait <= 0))) this.preys.push(Object.assign(this.civil, { x: c.x, y: c.y, z: c.z, crouching: c.state === 'oculto' }));
     if (!this.preys.length) this.preys.push(this.me);
   }
 
   /** Persigue al más cercano, y por un rato a quien le acaba de pegar. */
   private pickPrey(e: EnemyEntity): Prey {
-    const [a, b] = this.preys;
-    if (!b) return (e.prey = a);
-    if (!this.preys.includes(e.prey)) e.prey = a;
+    if (e.hunts && this.preys.includes(this.civil) && this.simTime >= e.grudge) return (e.prey = this.civil);
+    if (!this.preys.includes(e.prey)) e.prey = this.preys[0];
+    if (this.preys.length < 2) return e.prey;
     if (this.simTime < e.grudge) return e.prey;
     const far = (p: Prey) => Math.hypot(p.x - e.x, p.z - e.z) + Math.abs(p.y - e.y) * 2;
-    const alt = e.prey === a ? b : a;
+    const alt = this.preys.reduce((a, b) => (b !== e.prey && (a === e.prey || far(b) < far(a)) ? b : a));
     const calm = e.state === 'patrol' || e.state === 'investigate';
     if (far(alt) < far(e.prey) * (calm ? 1 : 0.7)) e.prey = alt;
     return e.prey;
@@ -6705,7 +7155,8 @@ export class CerrosGameEngine {
 
   /** El ataque alcanza a su presa. Si es el otro, se resuelve en su pantalla: ahí se sabe si lo esquivó. */
   private assault(e: EnemyEntity, how: AttackKind, p = e.prey) {
-    if (p.mate) this.send({ t: 'attack', id: e.id, how });
+    if (p === this.civil) this.hurtCivil(e);
+    else if (p.mate) this.send({ t: 'attack', id: e.id, how });
     else this.suffer(e, how);
   }
 
@@ -6871,9 +7322,11 @@ export class CerrosGameEngine {
         return;
       }
       case 'shelter': {
-        if (this.guest || !Number.isFinite(ev.fix)) return;
-        const integrity = THREE.MathUtils.clamp(this.shelter.integrity + ev.fix, 0, ev.set.maxIntegrity ?? this.shelter.maxIntegrity);
-        this.applyShelter({ ...this.shelter, ...ev.set, integrity });
+        if (this.guest || !fine(ev.fix, ev.side)) return;
+        const most = ev.set.maxIntegrity ?? this.shelter.maxIntegrity;
+        const integrity = THREE.MathUtils.clamp(this.shelter.integrity + ev.fix, 0, most);
+        const sideHp = THREE.MathUtils.clamp(this.shelter.sideHp + ev.side, 0, most);
+        this.applyShelter({ ...this.shelter, ...ev.set, integrity, sideHp });
         this.saveGameState();
         return;
       }
@@ -6898,6 +7351,7 @@ export class CerrosGameEngine {
         else this.clearDynamicEvent();
         return;
       case 'horde': if (!this.guest) this.triggerHordeWave(); return;
+      case 'goal': if (!this.guest && (ev.what === 'sirena' || ev.what === 'vecino')) this.advanceGoal(ev.what, true); return;
       case 'hour': if (!this.guest) this.cycleTimeOfDay(); return;
       case 'go': {
         const way = this.district.passages.find((p) => p.to === ev.to);
@@ -6941,6 +7395,7 @@ export class CerrosGameEngine {
     this.scene.add(this.mate.rig.root, this.mate.cone);
     if (old) return;
     gameAudio.radioChime();
+    this.guide = null;
     if (!this.guest) {
       this.startDue = true;
       // Con alguien más, Mateo cuida el refugio.
@@ -7098,6 +7553,7 @@ export class CerrosGameEngine {
     this.avatar?.dispose();
     this.allyAvatar?.dispose();
     this.people.dispose();
+    this.hordeCast.dispose();
     this.blood.dispose();
     for (const e of this.enemies) e.avatar?.dispose();
     this.disposed = true;
@@ -7109,6 +7565,7 @@ export class CerrosGameEngine {
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('blur', this.handleBlur);
+    window.removeEventListener('pointerdown', this.handlePointer, true);
     document.removeEventListener('visibilitychange', this.handleVisibility);
     document.removeEventListener('pointerlockchange', this.handleLockChange);
     const dom = this.renderer.domElement;

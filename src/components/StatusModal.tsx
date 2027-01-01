@@ -1,10 +1,32 @@
 import React from 'react';
 import type { HudSnapshot } from '../game/types';
 import type { QualityChoice } from '../game/quality';
+import { padText } from '../game/pad';
 import { RoomInvite } from './OnlinePanel';
 import { FullscreenButton } from './FullscreenButton';
 
 const QUALITY_LABELS: Record<QualityChoice, string> = { auto: 'Automática', baja: 'Baja', media: 'Media', alta: 'Alta' };
+
+const PAD_CONTROLS: Array<[button: string, does: string]> = [
+  ['[Espacio]', 'Saltar, trepar'], ['[C]', 'Agacharse, deslizarse'], ['[R]', 'Recargar, bloquear'], ['[E]', 'Usar, rematar'],
+  ['[Q]', 'Esquivar'], ['LT / RT', 'Apuntar / atacar'], ['L3', 'Correr'], ['[L]', 'Escuchar'],
+  ['◀ ▶', 'Cambiar de arma'], ['[H]', 'Vendaje'], ['[K]', 'Mateo o señalar'], ['[Tab]', 'Mesa y morral'],
+  ['[X] [Y] [T] [G]', 'Humo, botella, ladrillo y molotov'], ['[Z]', 'Linterna'], ['[B]', 'Construir'], ['[U]', 'Reparar'], ['[N]', 'Llamar la horda'],
+];
+
+const PadHelp: React.FC<{ sony: boolean }> = ({ sony }) => (
+  <details className="mt-4 text-left text-xs text-[#c2bbb0]">
+  <summary className="cursor-pointer">Controles del mando</summary>
+  <dl className="mt-2 text-[11px] grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+    {PAD_CONTROLS.map(([button, does]) => (
+      <React.Fragment key={does}>
+        <dt className="font-semibold text-[#f0c05e]">{padText(sony ? button.replace('LT / RT', 'L2 / R2') : button, sony).replace(/[[\]]/g, '')}</dt>
+        <dd>{does}</dd>
+      </React.Fragment>
+    ))}
+  </dl>
+  </details>
+);
 
 interface StatusModalProps {
   hud: HudSnapshot;
@@ -12,6 +34,9 @@ interface StatusModalProps {
   onResume: () => void;
   onSensitivityChange: (value: number) => void;
   onQualityChange: (value: QualityChoice) => void;
+  onVibrationChange: (on: boolean) => void;
+  /** Empieza la guía, o la salta si está en curso. */
+  onGuide: () => void;
   onRestart: () => void;
   onOpenCreator: () => void;
   onTitle: () => void;
@@ -25,6 +50,8 @@ export const StatusModal: React.FC<StatusModalProps> = ({
   onResume,
   onSensitivityChange,
   onQualityChange,
+  onVibrationChange,
+  onGuide,
   onRestart,
   onOpenCreator,
   onTitle,
@@ -106,6 +133,14 @@ export const StatusModal: React.FC<StatusModalProps> = ({
           <p className="mt-1.5 text-[11px] text-[#a8a193]">El juego usa ahora calidad {QUALITY_LABELS[hud.quality].toLowerCase()}, según la fluidez de tu equipo.</p>
         )}
 
+        {mode === 'paused' && hud.vibration !== null && (
+          <label className="mt-4 flex items-center justify-between gap-3 text-xs text-[#c2bbb0] cursor-pointer">
+            Vibración
+            <input type="checkbox" checked={hud.vibration} onChange={(e) => onVibrationChange(e.target.checked)} className="w-5 h-5 accent-[#d99f38]" />
+          </label>
+        )}
+        {mode === 'paused' && hud.pad && <PadHelp sony={hud.pad === 'sony'} />}
+
         {!guest && (
           <div className="mt-5 pt-4 border-t border-white/10 space-y-2">
             {!room || room.status === 'closed' ? (
@@ -124,6 +159,7 @@ export const StatusModal: React.FC<StatusModalProps> = ({
           {mode === 'paused' ? (
             <button
               type="button"
+              data-start="true"
               onClick={onResume}
               className="w-full py-2.5 rounded bg-[#d99f38] hover:bg-[#eab34a] text-[#141512] font-semibold text-sm cursor-pointer"
             >
@@ -140,6 +176,9 @@ export const StatusModal: React.FC<StatusModalProps> = ({
             >
               Intentar de nuevo
             </button>
+          )}
+          {mode === 'paused' && (hud.guide || hud.canGuide) && (
+            <button type="button" onClick={onGuide} className="w-full py-2 rounded bg-[#232622] hover:bg-[#31352f] text-[#ece5d5] text-xs font-medium cursor-pointer">{hud.guide ? 'Saltar la guía' : 'Repetir la guía de los primeros minutos'}</button>
           )}
           <FullscreenButton label className="w-full py-2 rounded bg-[#232622] hover:bg-[#31352f] text-[#ece5d5] text-xs font-medium cursor-pointer flex items-center justify-center gap-2" />
           {guest ? (

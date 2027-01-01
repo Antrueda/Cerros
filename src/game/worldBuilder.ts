@@ -4,7 +4,7 @@ import type { InteractiveDoorDef, ZiplineDef } from './types';
 import { groundAt, type District, type Passage } from './districts';
 import { makeBarrio } from './bolivarMesh';
 import { BAR_RADIUS } from './avatar';
-import { ridePoint, ZIP_CABLE } from './rules';
+import { GATES, ridePoint, ZIP_CABLE } from './rules';
 import { beamMaterial } from './particles';
 import { buildLampGlow } from './sky';
 import { CITY_KINDS } from './city';
@@ -936,6 +936,29 @@ export function buildBogotaWorld(textures: ProceduralTexturePack, district: Dist
     gateMesh.add(leaf);
     return leaf;
   });
+  // La del callejón: una hoja angosta en el muro del oriente, montada de lado.
+  const side = GATES[1];
+  const alley = new THREE.Group();
+  alley.position.set(side.x - SHELTER_GATE.x, 0, side.z - SHELTER_GATE.z);
+  alley.rotation.y = -Math.PI / 2;
+  const door = new THREE.Group();
+  door.position.x = -side.half + 0.06;
+  const wide = side.half * 2 - 0.12;
+  for (let i = 0; i < 4; i++) {
+    const plank = new THREE.Mesh(new THREE.BoxGeometry(wide / 4 - 0.02, 2.5 + (i % 2) * 0.05, 0.1), plankMat);
+    plank.position.set((wide / 4) * (i + 0.5), 1.3, 0);
+    door.add(plank);
+  }
+  for (const y of [0.4, 1.3, 2.2]) {
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(wide, 0.14, 0.2), ironMat);
+    bar.position.set(wide / 2, y, 0);
+    door.add(bar);
+  }
+  const posts = [-1, 1].map((s) => new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.7, 0.3), trimMat).translateX(s * (side.half - 0.02)).translateY(1.35));
+  door.traverse((o) => { o.castShadow = o.receiveShadow = true; });
+  alley.add(door, ...posts);
+  gateMesh.add(alley);
+  gateLeaves.push(door);
   home.add(gateMesh);
 
   // 8. Shelter Floodlight Tower

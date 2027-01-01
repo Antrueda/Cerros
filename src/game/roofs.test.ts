@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DISTRICTS } from './districts';
 import { NavGrid } from './nav';
-import { ceilingAbove, createInitialInventory, createInitialShelter, findVaultTarget, GATE_OBSTACLE, repairGate, resolveCircleAABB, roofObstacle } from './rules';
+import { ceilingAbove, createInitialInventory, createInitialShelter, findVaultTarget, GATES, repairGate, resolveCircleAABB, roofObstacle } from './rules';
 
 test('los techos sostienen por encima y dejan el interior libre por debajo', () => {
   for (const d of Object.values(DISTRICTS)) {
@@ -33,7 +33,7 @@ test('el portón cierra el refugio y se repara con materiales', () => {
     return nav.next(nav.field(0, 0, 18), 0, 0, 4) !== null;
   };
   assert.equal(reach(walls), true);
-  assert.equal(reach([...walls, GATE_OBSTACLE]), false);
+  assert.equal(reach([...walls, ...GATES.map((g) => g.obstacle)]), false);
   const down = { ...createInitialShelter(), integrity: 0 };
   const fixed = repairGate({ ...createInitialInventory(), wood: 1, scrap: 1 }, down);
   assert.deepEqual([fixed.ok, fixed.shelter.integrity, fixed.inventory.wood, fixed.inventory.scrap], [true, 35, 0, 0]);

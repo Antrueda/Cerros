@@ -30,6 +30,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { isMeleeWeapon, WEAPON_META, WEAPON_SLOTS } from '../game/rules';
+import { padText } from '../game/pad';
 import { FullscreenButton } from './FullscreenButton';
 import type { BuildPieceId, FloatingCallout, HudSnapshot, WeaponId } from '../game/types';
 
@@ -55,6 +56,7 @@ interface PlayingHudProps {
   onThrowSmoke: () => void;
   onThrowSpore: () => void;
   onStruggleGrab: () => void;
+  onSkipGuide: () => void;
   touchEnabled: boolean;
   onToggleTouch: () => void;
 }
@@ -89,9 +91,12 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
   onThrowSmoke,
   onThrowSpore,
   onStruggleGrab,
+  onSkipGuide,
   touchEnabled,
   onToggleTouch,
 }) => {
+  /** Con mando, los avisos nombran sus botones. */
+  const k = (text: string) => (hud.pad ? padText(text, hud.pad === 'sony') : text);
   const hpPct = Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100));
   const ghostPct = Math.max(0, Math.min(100, (hud.hpGhost / Math.max(1, hud.maxHp)) * 100));
   const stamPct = Math.max(0, Math.min(100, (hud.stamina / Math.max(1, hud.maxStamina)) * 100));
@@ -362,7 +367,7 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
             }}
             className="mt-2.5 w-full py-1.5 rounded bg-[#d94d38] hover:bg-[#eb604a] text-[#fff6f0] text-xs font-extrabold tracking-wide cursor-pointer"
           >
-            Liberarse rápido [Espacio / E / F]
+            {k('Liberarse rápido [Espacio / E / F]')}
           </button>
         </div>
       )}
@@ -397,7 +402,7 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
                 <span className="text-[#c7bfb0]">Aquí no llega la horda</span>
               ) : hud.phase === 'explore' ? (
                 <>
-                  <span className="text-[#c7bfb0] font-mono-num">Horda en {hud.phaseTimer}s</span>
+                  <span className="text-[#c7bfb0] font-mono-num">{hud.guide ? 'La horda espera' : `Horda en ${hud.phaseTimer}s`}</span>
                   <button
                     type="button"
                     tabIndex={-1}
@@ -407,7 +412,7 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
                     }}
                     className="pointer-events-auto text-[#e0a63b] hover:text-[#f5c864] underline cursor-pointer"
                   >
-                    Iniciar [N]
+                    {k('Iniciar [N]')}
                   </button>
                 </>
               ) : (
@@ -416,6 +421,7 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
                 </span>
               )}
             </div>
+            {hud.objective && <div className={`mt-1 text-[11px] font-semibold ${hud.phase === 'explore' ? 'text-[#c7bfb0]' : 'text-[#ffd36b]'}`}>{hud.objective}</div>}
             <div className="mt-1.5 pt-1.5 border-t border-white/10 flex items-center justify-between gap-2 text-[11px] text-[#c7bfb0]">
               <div className="flex items-center gap-1.5 min-w-0">
                 <TimeIcon className="w-3.5 h-3.5 text-[#e0a63b] shrink-0" />
@@ -463,7 +469,7 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
                 }}
                 className="pointer-events-auto text-[9.5px] text-[#8fe2d9] hover:text-[#c7f5f0] underline cursor-pointer shrink-0"
               >
-                [K] {hud.mate ? 'Señalar' : hud.ally.mode === 'follow' ? 'Volver' : 'Llamar'}
+                {k('[K]')} {hud.mate ? 'Señalar' : hud.ally.mode === 'follow' ? 'Volver' : 'Llamar'}
               </button>
             </div>
             <div className="h-1 w-full bg-black/55 rounded-sm overflow-hidden">
@@ -503,6 +509,18 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
 
         {/* Center Boss Bar + Transient Status Banner */}
         <div className={`flex-1 flex flex-col items-center gap-1.5 pt-1 min-w-0 ${touchEnabled ? 'portrait:fixed portrait:inset-x-3 portrait:top-40' : ''}`}>
+          {hud.guide && !hud.grabState && (
+            <div role="status" className="w-full max-w-md px-4 py-2.5 short:py-1.5 rounded bg-[#141614]/92 border-l-4 border-[#ffd36b] text-[#f4efe3]">
+              <div className="flex items-baseline justify-between gap-3">
+                <div className="text-sm font-bold text-[#ffd36b]">{hud.guide.title}</div>
+                <span className="font-mono-num text-[11px] text-[#c7bfb0]">{hud.guide.n}/{hud.guide.of}</span>
+              </div>
+              <div className="flex items-end justify-between gap-3">
+                <p className="text-[13px] short:text-xs leading-snug">{hud.pad ? k(hud.guide.how.mando) : hud.guide.how[touchEnabled ? 'tactil' : 'teclado']}</p>
+                {!touchEnabled && !hud.pad && <button type="button" tabIndex={-1} onClick={(e) => { onSkipGuide(); e.currentTarget.blur(); }} className="pointer-events-auto shrink-0 text-[11px] text-[#c7bfb0] underline cursor-pointer whitespace-nowrap">Saltar [Enter]</button>}
+              </div>
+            </div>
+          )}
           {hud.goal && (
             <div className="px-3 py-1 rounded-full bg-[#141614]/85 border border-[#d99f38]/55 text-[11px] font-medium text-[#f2e6cb] flex items-center gap-2 max-w-full">
               <svg viewBox="-8 -8 16 16" className="w-4 h-4 shrink-0" style={{ transform: `rotate(${hud.goal.angle}deg)` }} aria-hidden="true">
@@ -552,7 +570,7 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
               className="pointer-events-auto px-3 py-1 rounded bg-[#4a1816]/94 border border-[#e84838]/75 text-[11px] font-semibold text-[#ffd4ce] flex items-center gap-1.5 cursor-pointer hover:bg-[#5e1f1c]"
             >
               <Droplets className="w-3.5 h-3.5 text-[#ff6b57]" />
-              <span>Sangrando ({Math.ceil(hud.bleeding)}s) · Vendaje [H]</span>
+              <span>Sangrando ({Math.ceil(hud.bleeding)}s) · {k('Vendaje [H]')}</span>
             </button>
           )}
           {hud.onZipline && (
@@ -592,19 +610,19 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
           {hud.listenMode && (
             <div className="px-3 py-1 rounded bg-[#162929]/90 border border-[#77c2bd]/60 text-[11px] font-medium text-[#d5f4f1] flex items-center gap-1.5">
               <Ear className="w-3.5 h-3.5" />
-              <span>Modo escucha activo · [L]</span>
+              <span>{k('Modo escucha activo · [L]')}</span>
             </div>
           )}
           {hud.inElectricHazard && (
             <div className="px-3 py-1 rounded bg-[#12263d]/92 border border-[#62b6ff]/70 text-xs font-medium text-[#d6ecff] flex items-center gap-1.5">
               <Zap className="w-3.5 h-3.5 text-[#75c4ff]" />
-              <span>Peligro eléctrico · Salta o desliza [C]</span>
+              <span>Peligro eléctrico · {k('Salta o desliza [C]')}</span>
             </div>
           )}
           {hud.inTunnel && (
             <div className="px-3 py-1 rounded bg-[#231919]/92 border border-[#d6604d]/55 text-[11px] font-medium text-[#f2cec6] flex items-center gap-1.5">
               <TriangleAlert className="w-3.5 h-3.5 text-[#eb6b4b]" />
-              <span>Estación Subterránea · Usa linterna [Z]</span>
+              <span>Estación Subterránea · {k('Usa linterna [Z]')}</span>
             </div>
           )}
           {hud.onMonserrate && (
@@ -625,7 +643,7 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
           )}
           {hud.statusBanner && (
             <div className="px-3.5 py-1.5 rounded hud-panel text-xs font-medium text-[#f2ece0] hud-text-shadow">
-              {touchEnabled ? hud.statusBanner.replace(/( · [^·[]*| con )?\[[^\]]*\]( \w+)?/g, '') : hud.statusBanner}
+              {hud.pad ? k(hud.statusBanner) : touchEnabled ? hud.statusBanner.replace(/( · [^·[]*| con )?\[[^\]]*\]( \w+)?/g, '') : hud.statusBanner}
             </div>
           )}
         </div>
@@ -819,7 +837,7 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
       {!touchEnabled && <div className="flex flex-col items-center gap-2">
         {hud.contextPrompt && (
           <div className="px-4 py-1.5 rounded bg-[#141614]/92 border border-[#e0a63b]/60 text-sm font-semibold text-[#f5ecd9] hud-text-shadow">
-            {hud.contextPrompt}
+            {k(hud.contextPrompt)}
           </div>
         )}
 
@@ -917,7 +935,7 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
                         }}
                         className="pointer-events-auto text-[#9ec5f5] hover:text-[#cce3ff] underline cursor-pointer"
                       >
-                        [U] Reparar
+                        {k('[U] Reparar')}
                       </button>
                     )}
                   </div>
@@ -1002,7 +1020,7 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
                 }}
                 className="px-2.5 py-1.5 rounded bg-[#272b26] hover:bg-[#353a33] text-[11px] text-[#dcd5c6] whitespace-nowrap cursor-pointer"
               >
-                Salir [B]
+                {k('Salir [B]')}
               </button>
             </div>
           ) : (
@@ -1052,16 +1070,16 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
               }`}
               title="Usar vendaje [H]"
             >
-              <div className={hud.bleeding > 0 ? 'text-[#ff9c8a]' : 'text-[#bfb8a8]'}>[H] Ven.</div>
+              <div className={hud.bleeding > 0 ? 'text-[#ff9c8a]' : 'text-[#bfb8a8]'}>{k('[H] Ven.')}</div>
               <div className="font-mono-num text-xs font-bold text-[#f4efe3]">{hud.inventory.bandages}</div>
             </button>
             <div className="h-6 w-px bg-white/10" />
             <div className="whitespace-nowrap">
-              <div className="text-[#bfb8a8]">[G] Mol.</div>
+              <div className="text-[#bfb8a8]">{k('[G] Mol.')}</div>
               <div className="font-mono-num text-xs font-bold text-[#f4efe3]">{hud.inventory.molotovs}</div>
             </div>
             <div className="whitespace-nowrap">
-              <div className="text-[#bfb8a8]">[T] Lad.</div>
+              <div className="text-[#bfb8a8]">{k('[T] Lad.')}</div>
               <div className="font-mono-num text-xs font-bold text-[#f4efe3]">{hud.inventory.bricks}</div>
             </div>
             <button
@@ -1074,7 +1092,7 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
               className="text-left hover:text-[#f5c864] cursor-pointer whitespace-nowrap"
               title="Lanzar botella señuelo [Y]"
             >
-              <div className="text-[#bfb8a8]">[Y] Bot.</div>
+              <div className="text-[#bfb8a8]">{k('[Y] Bot.')}</div>
               <div className="font-mono-num text-xs font-bold text-[#f4efe3]">{hud.inventory.bottles}</div>
             </button>
             <button
@@ -1087,7 +1105,7 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
               className="text-left hover:text-[#cfe4eb] cursor-pointer whitespace-nowrap"
               title="Lanzar granada de humo [X]"
             >
-              <div className="text-[#bfb8a8]">[X] Hum.</div>
+              <div className="text-[#bfb8a8]">{k('[X] Hum.')}</div>
               <div className="font-mono-num text-xs font-bold text-[#f4efe3]">{hud.inventory.smokeGrenades}</div>
             </button>
             <button
@@ -1102,12 +1120,12 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
             >
               <div className="text-[#a9cc80] flex items-center gap-0.5">
                 <FlaskConical className="w-2.5 h-2.5 shrink-0" />
-                <span>[I] Esp.</span>
+                <span>{k('[I] Esp.')}</span>
               </div>
               <div className="font-mono-num text-xs font-bold text-[#e1f5c6]">{hud.inventory.sporeBombs}</div>
             </button>
             <div className="whitespace-nowrap">
-              <div className="text-[#bfb8a8]">[V] Tra.</div>
+              <div className="text-[#bfb8a8]">{k('[V] Tra.')}</div>
               <div className="font-mono-num text-xs font-bold text-[#f4efe3]">{hud.inventory.traps}</div>
             </div>
             <button

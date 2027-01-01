@@ -6,6 +6,7 @@ import {
 import { isMeleeWeapon, WEAPON_META, WEAPON_SLOTS } from '../game/rules';
 import type { BuildPieceId, HudSnapshot, WeaponId } from '../game/types';
 import { touchPrompt, type MobileActionType } from '../game/touch';
+import { padText } from '../game/pad';
 import { FullscreenButton } from './FullscreenButton';
 
 interface MobileTouchControlsProps {
@@ -27,6 +28,7 @@ interface MobileTouchControlsProps {
   onBuild: () => void;
   onBuildPiece: (p: BuildPieceId) => void;
   onHide: () => void;
+  onSkipGuide: () => void;
 }
 
 const STICK = 56;
@@ -109,6 +111,10 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = (p) => {
 
   return (
     <div className="touch-hud fixed inset-0 z-20 pointer-events-none select-none">
+      {/* Con mando sobran la palanca y los botones del pulgar. */}
+      {hud.pad && !hud.grabState && hud.contextPrompt && (
+        <div className="absolute left-1/2 bottom-[4.75rem] -translate-x-1/2 px-3 py-1 rounded bg-[#141614]/85 text-xs font-semibold text-[#f5ecd9] whitespace-nowrap">{padText(hud.contextPrompt, hud.pad === 'sony')}</div>
+      )}
       {/* Mitad derecha: mirar */}
       <div
         className={`absolute right-0 top-0 bottom-0 w-1/2 touch-none ${hud.grabState ? '' : 'pointer-events-auto'}`}
@@ -129,13 +135,13 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = (p) => {
         onLostPointerCapture={dropStick}
         aria-label="Área de movimiento"
       />
-      <div
+      {!hud.pad && <div
         className={`fixed w-28 h-28 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 flex items-center justify-center ${stick ? 'bg-[#121512]/55 border-[#e0a63b]/60' : 'bg-[#121512]/30 border-white/20'}`}
         style={stick ? { left: stick.x, top: stick.y } : { left: 'calc(5.75rem + env(safe-area-inset-left))', bottom: 'calc(-0.25rem + env(safe-area-inset-bottom))' }}
         aria-hidden="true"
       >
         <div className={`w-11 h-11 rounded-full ${running ? 'bg-[#f5d27b]' : stick ? 'bg-[#d99f38]/90' : 'bg-white/30'}`} style={{ transform: `translate(${stick?.kx ?? 0}px, ${stick?.ky ?? 0}px)` }} />
-      </div>
+      </div>}
 
       {/* Arriba a la izquierda: vida, energía y lo urgente */}
       <div className="absolute left-3 top-3 w-40">
@@ -150,9 +156,10 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = (p) => {
           <div className="truncate">{hud.zoneName}</div>
           {hud.hasShelter && (
             <div className={hud.phase === 'explore' ? 'text-[#e0c48a]' : 'text-[#ff9a80] font-semibold'}>
-              {hud.phase === 'explore' ? `Horda en ${hud.phaseTimer}s` : `Horda: ${hud.enemiesRemaining}`} · Portón {Math.round((hud.shelter.integrity / hud.shelter.maxIntegrity) * 100)}%
+              {hud.guide ? 'La horda espera' : hud.phase === 'explore' ? `Horda en ${hud.phaseTimer}s` : `Horda: ${hud.enemiesRemaining}`} · Portón {Math.round((hud.shelter.integrity / hud.shelter.maxIntegrity) * 100)}%
             </div>
           )}
+          {hud.objective && <div className={hud.phase === 'explore' ? '' : 'text-[#ffd36b] font-semibold'}>{hud.objective}</div>}
         </div>
         {hud.mate && (
           <div className="mt-1 text-[11px] leading-tight text-[#8fe2d9] hud-text-shadow">
@@ -175,8 +182,10 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = (p) => {
         <button type="button" onClick={p.onPause} aria-label="Pausar" className={`${ROUND} ${DARK} h-11 w-11`}><Pause className="w-5 h-5" /></button>
       </div>
 
+      {hud.guide && <button type="button" onClick={p.onSkipGuide} className={`pointer-events-auto absolute right-3 top-16 h-9 px-3 rounded-full border text-[11px] ${DARK}`}>Saltar guía</button>}
+
       {/* Usar: solo aparece cuando hay algo que usar */}
-      {!hud.grabState && !hud.buildMode && prompt && (
+      {!hud.pad && !hud.grabState && !hud.buildMode && prompt && (
         <div className="absolute left-1/2 bottom-[4.75rem] portrait:bottom-[17rem] -translate-x-1/2 flex flex-col items-center gap-1.5 max-w-[42vw] portrait:max-w-[80vw]">
           {[prompt, ...(prompt.also ? [prompt.also] : [])].map((o) => o.action && o.action !== 'jump' ? (
             <button key={o.text} type="button" onClick={() => onAction(o.action!)} className="pointer-events-auto min-h-11 px-4 py-1.5 rounded-full bg-[#243025]/95 border border-[#77c278]/70 text-[#eaf7e9] text-xs font-semibold flex items-center gap-2 active:scale-95">
@@ -208,7 +217,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = (p) => {
       </div>
 
       {/* Pulgar derecho */}
-      <div className="absolute right-4 bottom-4 w-[11.5rem] h-[10.5rem]">
+      {!hud.pad && <div className="absolute right-4 bottom-4 w-[11.5rem] h-[10.5rem]">
         <button
           type="button"
           aria-label={hud.buildMode ? 'Colocar' : melee ? 'Golpear' : 'Disparar'}
@@ -241,7 +250,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = (p) => {
             </button>
           </>
         )}
-      </div>
+      </div>}
 
       <div className="landscape:hidden absolute left-1/2 top-28 -translate-x-1/2 px-3 py-1.5 rounded bg-[#141614]/85 text-xs text-[#f5ecd9] whitespace-nowrap">Gira el celular: se juega mejor acostado</div>
 

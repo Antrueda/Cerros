@@ -1,5 +1,6 @@
 import React from 'react';
 import { HeartPulse, MapPin } from 'lucide-react';
+import { padText } from '../game/pad';
 import type { HudSnapshot } from '../game/types';
 
 /** Que el letrero no se corte en el borde. */
@@ -31,7 +32,7 @@ export const CoopOverlay: React.FC<{ hud: HudSnapshot; touch: boolean }> = ({ hu
       {hud.down > 0 && (
         <div role="status" className="absolute inset-0 flex flex-col items-center justify-start pt-[24vh] gap-2 text-center" style={{ boxShadow: 'inset 0 0 160px rgba(150, 20, 16, 0.75)' }}>
           <div className="font-display text-5xl font-bold text-[#ffd4ce] hud-text-shadow">Caíste</div>
-          <div className="text-sm text-[#f4efe3] hud-text-shadow">{mate?.name} tiene <b className="font-mono-num">{hud.down}s</b> para levantarte{!touch && ' · [K] pedir ayuda'}</div>
+          <div className="text-sm text-[#f4efe3] hud-text-shadow">{mate?.name} tiene <b className="font-mono-num">{hud.down}s</b> para levantarte{hud.pad ? padText(' · [K] pedir ayuda', hud.pad === 'sony') : !touch && ' · [K] pedir ayuda'}</div>
         </div>
       )}
     </div>

@@ -1,6 +1,7 @@
 import type { AvatarState } from '../avatar';
 import type { Fall } from '../falls';
 import type { Vec3 } from '../aim';
+import type { HordeGoal } from '../hordes';
 import type {
   AgeGroup, BuildPieceId, CharacterProfile, DifficultyId, DistrictId, EnemyAIState, EnemyType, Loadout, MeleeWeaponId, RangedWeaponId, ShelterState, WavePhase, WeaponId, WeaponModState,
 } from '../types';
@@ -60,6 +61,9 @@ export interface Shared {
   radio: [index: number, progress: number, done: number];
   ally: { x: number; y: number; z: number; yaw: number; away: boolean; fixing: boolean; doing: string | null };
   cabinUp: Record<string, number>;
+  /** Objetivo de la oleada, y si la última se ganó cumpliéndolo. */
+  goal: HordeGoal | null;
+  won: boolean;
 }
 
 export type ThrowKind = 'molotov' | 'brick' | 'bottle' | 'smoke' | 'spore';
@@ -111,7 +115,7 @@ export type CoopEvent =
   | { t: 'mark'; ids: string[] }
   | { t: 'note'; id: string }
   | { t: 'door'; id: string; open: boolean }
-  | { t: 'shelter'; set: Partial<ShelterState>; fix: number }
+  | { t: 'shelter'; set: Partial<ShelterState>; fix: number; side: number }
   | { t: 'build'; b: Build }
   | { t: 'throw'; kind: ThrowKind; at: Vec3; v: Vec3 }
   | { t: 'noise'; x: number; z: number; r: number }
@@ -119,6 +123,8 @@ export type CoopEvent =
   | { t: 'radio'; id: string; n: number }
   | { t: 'flare'; f: Flare | null }
   | { t: 'horde' }
+  /** El invitado apagó la sirena o encontró al vecino. */
+  | { t: 'goal'; what: 'sirena' | 'vecino' }
   | { t: 'hour' }
   | { t: 'go'; to: DistrictId }
   | { t: 'travel'; to: DistrictId }

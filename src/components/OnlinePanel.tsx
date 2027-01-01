@@ -61,7 +61,7 @@ export const OnlinePanel: React.FC<OnlinePanelProps> = ({ hud, invited, onCreate
       <div role="dialog" aria-label="Jugar con alguien" className="w-full max-w-md max-h-full overflow-y-auto hud-panel-solid rounded-lg p-6 short:py-3 space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="font-display text-3xl font-bold text-[#f4efe3]">Jugar con alguien</h2>
-          <button type="button" onClick={onClose} aria-label="Cerrar" className="h-10 w-10 rounded flex items-center justify-center text-[#ece5d5] hover:bg-[#31352f] cursor-pointer"><X className="w-5 h-5" /></button>
+          <button type="button" data-back="true" onClick={onClose} aria-label="Cerrar" className="h-10 w-10 rounded flex items-center justify-center text-[#ece5d5] hover:bg-[#31352f] cursor-pointer"><X className="w-5 h-5" /></button>
         </div>
 
         {!open && (

@@ -40,7 +40,10 @@ export const FLOODED_PARK_BOUNDS = { minX: 25.0, maxX: 39.5, minZ: -12.0, maxZ: 
 export const WORLD_OBSTACLES: BoxObstacle[] = [
   // === EL REFUGIO (LA LOMA) ===
   { id: 'ref_wall_w', x: -11.5, z: 22, w: 1.6, d: 20, h: 3.6, kind: 'wall', color: '#8a4a36' },
-  { id: 'ref_wall_e', x: 11.5, z: 22, w: 1.6, d: 20, h: 3.6, kind: 'wall', color: '#8a4a36' },
+  // Con paso al callejón: ver GATES en rules.ts.
+  { id: 'ref_wall_e', x: 11.5, z: 14.975, w: 1.6, d: 5.95, h: 3.6, kind: 'wall', color: '#8a4a36' },
+  { id: 'ref_wall_e2', x: 11.5, z: 25.925, w: 1.6, d: 12.15, h: 3.6, kind: 'wall', color: '#8a4a36' },
+  { id: 'ref_wall_dintel', x: 11.5, z: 18.9, w: 1.6, d: 1.9, y: 2.7, h: 0.9, kind: 'wall', color: '#8a4a36' },
   { id: 'ref_wall_s', x: 0, z: 32, w: 24.6, d: 1.6, h: 3.6, kind: 'wall', color: '#8a4a36' },
   { id: 'ref_front_w', x: -7.2, z: 12.2, w: 7.4, d: 1.4, h: 2.5, kind: 'wall', color: '#7d4433' },
   { id: 'ref_front_e', x: 7.2, z: 12.2, w: 7.4, d: 1.4, h: 2.5, kind: 'wall', color: '#7d4433' },

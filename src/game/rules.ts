@@ -853,6 +853,8 @@ export function createInitialShelter(): ShelterState {
     floodlightLevel: 1,
     zones: ['dormitorio', 'taller'],
     gateShut: true,
+    sideHp: 100,
+    sideShut: true,
   };
 }
 
@@ -873,22 +875,34 @@ export const VIGIA_SECONDS = 15;
 /** Hojas cerradas del portón, entre los dos muros del frente. */
 export const GATE_OBSTACLE: BoxObstacle = { id: 'porton', x: 0, z: 12.2, w: 7, d: 0.4, h: 2.9, kind: 'wall' };
 
+export type GateId = 'porton' | 'callejon';
+/** Una entrada del refugio. `nx, nz` mira hacia afuera; `hp` y `shut` dicen qué parte del estado es suya. */
+export interface Gate {
+  id: GateId; name: string; the: string; x: number; z: number; nx: number; nz: number; half: number;
+  hp: 'integrity' | 'sideHp'; shut: 'gateShut' | 'sideShut'; obstacle: BoxObstacle;
+}
+export const GATES: readonly [Gate, Gate] = [
+  { id: 'porton', name: 'Portón', the: 'el portón', x: 0, z: 12.2, nx: 0, nz: -1, half: 3.4, hp: 'integrity', shut: 'gateShut', obstacle: GATE_OBSTACLE },
+  { id: 'callejon', name: 'Puerta del callejón', the: 'la puerta del callejón', x: 11.5, z: 18.9, nx: 1, nz: 0, half: 0.95, hp: 'sideHp', shut: 'sideShut', obstacle: { id: 'callejon', x: 11.5, z: 18.9, w: 0.4, d: 1.9, h: 2.7, kind: 'wall' } },
+];
+
 /** Lo que cada enemigo le quita al portón por golpe. */
 export const GATE_DAMAGE: Record<EnemyType, number> = { errante: 3, chasqueador: 4, saqueador: 3, bruto: 12, jefe: 18, trepador: 3 };
 
 /** Adentro del refugio. El borde de afuera del muro cuenta para quien se para encima. */
 export const inYard = (x: number, z: number, margin = 0) => Math.abs(x) < 11.5 && z > 12.2 - margin && z < 32;
 
-/** Remienda el portón, también si está derribado. */
-export function repairGate(inv: Inventory, shelter: ShelterState): { ok: boolean; inventory: Inventory; shelter: ShelterState; message: string } {
-  if (shelter.integrity >= shelter.maxIntegrity) return { ok: false, inventory: inv, shelter, message: 'El portón está entero' };
-  if (inv.wood < 1 || inv.scrap < 1) return { ok: false, inventory: inv, shelter, message: 'Falta 1 madera y 1 chatarra para reparar el portón' };
-  const integrity = Math.min(shelter.maxIntegrity, shelter.integrity + 35);
+/** Remienda una entrada, también si está derribada. */
+export function repairGate(inv: Inventory, shelter: ShelterState, gate: Gate = GATES[0]): { ok: boolean; inventory: Inventory; shelter: ShelterState; message: string } {
+  const fem = gate.id === 'callejon' ? 'a' : 'o';
+  if (shelter[gate.hp] >= shelter.maxIntegrity) return { ok: false, inventory: inv, shelter, message: `${gate.name}: enter${fem}` };
+  if (inv.wood < 1 || inv.scrap < 1) return { ok: false, inventory: inv, shelter, message: `Falta 1 madera y 1 chatarra para reparar ${gate.the}` };
+  const hp = Math.min(shelter.maxIntegrity, shelter[gate.hp] + 35);
   return {
     ok: true,
     inventory: { ...inv, wood: inv.wood - 1, scrap: inv.scrap - 1 },
-    shelter: { ...shelter, integrity },
-    message: `Portón reparado · ${Math.round((integrity / shelter.maxIntegrity) * 100)}%`,
+    shelter: { ...shelter, [gate.hp]: hp },
+    message: `${gate.name} reparad${fem} · ${Math.round((hp / shelter.maxIntegrity) * 100)}%`,
   };
 }
 
@@ -1319,6 +1333,7 @@ export function applyCraftRecipe(
       nextShelter.barricadeLevel = Math.min(5, nextShelter.barricadeLevel + 1);
       nextShelter.maxIntegrity = 100 + (nextShelter.barricadeLevel - 1) * 30;
       nextShelter.integrity = Math.min(nextShelter.maxIntegrity, nextShelter.integrity + 55);
+      nextShelter.sideHp = Math.min(nextShelter.maxIntegrity, nextShelter.sideHp + 55);
       return { ok: true, inventory: nextInv, shelter: nextShelter, message: `Portón reforzado (Nv. ${nextShelter.barricadeLevel}).` };
     case 'turret_build':
       nextShelter.turretBuilt = true;

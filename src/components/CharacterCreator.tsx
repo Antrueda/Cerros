@@ -438,6 +438,7 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
         <div className="px-5 py-3 border-t border-white/10 flex items-center gap-2.5">
           <button
             type="button"
+            data-back="true"
             onClick={onBack}
             className="px-4 py-2.5 rounded bg-[#232622] hover:bg-[#2e322d] text-[#e6dfd1] text-sm font-medium cursor-pointer"
           >

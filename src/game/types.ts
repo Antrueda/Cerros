@@ -1,3 +1,4 @@
+import type { GuideStep } from './guide';
 export type GameScreen = 'title' | 'creator' | 'playing' | 'paused' | 'crafting' | 'skills' | 'journal' | 'wardrobe' | 'gameover';
 
 export type DifficultyId = 'explorador' | 'superviviente' | 'realista';
@@ -193,6 +194,9 @@ export interface ShelterState {
   zones: ZoneId[];
   /** El portón está cerrado; con integridad 0 queda derribado y no tapa nada. */
   gateShut: boolean;
+  /** La puerta del callejón, por el oriente. Aguanta hasta `maxIntegrity`, como el portón. */
+  sideHp: number;
+  sideShut: boolean;
 }
 
 export interface AgeModifiers {
@@ -284,6 +288,10 @@ export interface HudSnapshot {
   aimBlocked: boolean;
   needsMouseLock: boolean;
   mouseSensitivity: number;
+  /** Marca del mando en uso, para nombrar sus botones. */
+  pad: 'xbox' | 'sony' | null;
+  /** null: este aparato no vibra. */
+  vibration: boolean | null;
   /** Nivel de imagen en uso y el que se eligió. */
   quality: import('./quality').QualityLevel;
   /** Carga de personajes y sombreadores, de 0 a 1. */
@@ -317,6 +325,11 @@ export interface HudSnapshot {
   /** Marcas de encargos y misiones (ver survivors.ts). */
   done: string[];
   passagesMinimap: Array<{ x: number; z: number }>;
+  /** Qué se juega en esta oleada, o en la que viene. */
+  objective: string | null;
+  /** Paso de los primeros minutos guiados. */
+  guide: { n: number; of: number; title: string; how: GuideStep['how'] } | null;
+  canGuide: boolean;
   contextPrompt: string | null;
   statusBanner: string | null;
   damageFlash: number;

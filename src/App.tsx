@@ -98,6 +98,8 @@ const INITIAL_HUD: HudSnapshot = {
   aimBlocked: false,
   needsMouseLock: false,
   mouseSensitivity: 1,
+  pad: null,
+  vibration: null,
   quality: 'alta',
   qualityChoice: 'auto',
   onZipline: false,
@@ -123,6 +125,9 @@ const INITIAL_HUD: HudSnapshot = {
   talk: null,
   done: [],
   passagesMinimap: [],
+  objective: null,
+  guide: null,
+  canGuide: false,
   contextPrompt: null,
   statusBanner: null,
   damageFlash: 0,
@@ -258,6 +263,7 @@ export default function App() {
           onThrowBottle={() => engineRef.current?.triggerMobileAction('bottle')}
           onThrowSmoke={() => engineRef.current?.triggerMobileAction('smoke')}
           onThrowSpore={() => engineRef.current?.throwSporeBomb()}
+          onSkipGuide={() => engineRef.current?.skipGuide()}
           onStruggleGrab={() => engineRef.current?.struggleGrabEscape()}
           touchEnabled={showTouchControls}
           onToggleTouch={() => setShowTouchControls((prev) => !prev)}
@@ -285,6 +291,7 @@ export default function App() {
           onBuild={() => engineRef.current?.toggleBuildMode()}
           onBuildPiece={(piece) => engineRef.current?.selectBuildPiece(piece)}
           onHide={() => setShowTouchControls(false)}
+          onSkipGuide={() => engineRef.current?.skipGuide()}
         />
       )}
 
@@ -332,6 +339,12 @@ export default function App() {
           onResume={() => engineRef.current?.setScreen('playing')}
           onSensitivityChange={(v) => engineRef.current?.setMouseSensitivity(v)}
           onQualityChange={(v) => engineRef.current?.setQuality(v)}
+          onGuide={() => {
+            if (hud.guide) engineRef.current?.skipGuide();
+            else engineRef.current?.startGuide();
+            engineRef.current?.setScreen('playing');
+          }}
+          onVibrationChange={(on) => engineRef.current?.setVibration(on)}
           onRestart={() => engineRef.current?.startGame()}
           onOpenCreator={() => engineRef.current?.setScreen('creator')}
           onTitle={() => engineRef.current?.setScreen('title')}

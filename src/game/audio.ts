@@ -207,6 +207,13 @@ class GameAudio {
     this.tone(190, 110, 0.18, 'sawtooth', 0.07);
   }
 
+  /** Sube y baja, y se oye más al acercarse. */
+  public siren(dist: number) {
+    const vol = Math.min(0.13, 1.1 / (8 + dist));
+    this.tone(430, 860, 1.25, 'triangle', vol);
+    setTimeout(() => this.tone(860, 430, 1.25, 'triangle', vol), 1250);
+  }
+
   public hordeHorn() {
     this.tone(110, 98, 0.75, 'sawtooth', 0.14);
     this.tone(165, 146, 0.75, 'triangle', 0.1);
