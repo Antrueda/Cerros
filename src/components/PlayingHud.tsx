@@ -104,7 +104,8 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
     hud.weapon === 'ballesta';
   const activeIsMelee = isMeleeWeapon(hud.weapon);
   const durPct = Math.max(0, Math.min(100, hud.activeMeleeDurability));
-  const allyPct = Math.max(0, Math.min(100, (hud.ally.hp / Math.max(1, hud.ally.maxHp)) * 100));
+  const buddy = hud.mate ?? hud.ally;
+  const allyPct = Math.max(0, Math.min(100, (buddy.hp / Math.max(1, buddy.maxHp)) * 100));
   const missionPct = Math.max(
     0,
     Math.min(100, (hud.radioMission.progress / Math.max(1, hud.radioMission.goal)) * 100)
@@ -448,9 +449,9 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-[#a5ebe3] min-w-0">
                 <UserCheck className="w-3.5 h-3.5 shrink-0" />
-                <span className="font-semibold truncate">{hud.ally.name}</span>
+                <span className="font-semibold truncate">{hud.mate?.name ?? hud.ally.name}</span>
                 <span className="text-[9.5px] text-[#b8c6c4]">
-                  ({hud.ally.doing})
+                  ({hud.mate ? (!hud.mate.inside ? 'En el menú' : hud.mate.away ? 'Ausente' : hud.mate.down > 0 ? 'En el piso' : `a ${hud.mate.dist} m`) : hud.ally.doing})
                 </span>
               </div>
               <button
@@ -462,7 +463,7 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
                 }}
                 className="pointer-events-auto text-[9.5px] text-[#8fe2d9] hover:text-[#c7f5f0] underline cursor-pointer shrink-0"
               >
-                [K] {hud.ally.mode === 'follow' ? 'Volver' : 'Llamar'}
+                [K] {hud.mate ? 'Señalar' : hud.ally.mode === 'follow' ? 'Volver' : 'Llamar'}
               </button>
             </div>
             <div className="h-1 w-full bg-black/55 rounded-sm overflow-hidden">
@@ -470,7 +471,7 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
             </div>
             {hud.ally.callout && (
               <div className="text-[10px] italic text-[#cfeae6] truncate">
-                «{hud.ally.callout}»
+                {hud.mate && 'Mateo: '}«{hud.ally.callout}»
               </div>
             )}
 
@@ -645,6 +646,7 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
               {hud.lootMinimap.map((l, i) => (
                 <circle key={i} cx={l.x} cy={l.z} r={l.rare ? 2.8 : 2} fill={l.rare ? '#ffe28a' : '#e5b84b'} opacity={l.rare ? 1 : 0.75} />
               ))}
+              {hud.mate?.inside && <circle cx={hud.mate.mapX} cy={hud.mate.mapZ} r="3.4" fill="#67cfc5" stroke="#111" strokeWidth="0.8" />}
               {hud.enemiesMinimap.map((e, i) => (
                 <circle
                   key={i}

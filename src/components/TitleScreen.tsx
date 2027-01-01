@@ -9,6 +9,9 @@ interface TitleScreenProps {
   onStart: () => void;
   onContinue: () => void;
   onOpenCreator: () => void;
+  onOnline: () => void;
+  /** Sala que ya está abierta. */
+  roomCode: string;
   /** Carga, de 0 a 1. */
   ready: number;
   hasSavedGame: boolean;
@@ -24,6 +27,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onStart,
   onContinue,
   onOpenCreator,
+  onOnline,
+  roomCode,
   ready,
   hasSavedGame,
   difficulty,
@@ -153,6 +158,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               Continuar partida
             </button>
           )}
+          <button
+            type="button"
+            onClick={onOnline}
+            className="px-6 py-3 hud-panel hover:bg-[#2a2d28] border border-[#67cfc5]/45 text-[#eafaf8] font-medium text-sm rounded transition-colors cursor-pointer whitespace-nowrap"
+          >
+            {roomCode ? `Sala ${roomCode}` : 'Jugar con alguien'}
+          </button>
           <button
             type="button"
             onClick={onOpenCreator}

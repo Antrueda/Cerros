@@ -329,6 +329,14 @@ export interface HudSnapshot {
   lootMinimap: Array<{ x: number; z: number; rare?: boolean }>;
   floatingCallouts: FloatingCallout[];
   enemyBars: EnemyBarIndicator[];
+  /** Sala abierta o a la que se entró; null si se juega a solas. */
+  room: import('./net/room').RoomState | null;
+  /** El otro jugador, si ya está. `x`, `y`: dónde se ve, en % de la pantalla; `edge`, si quedó por fuera. */
+  mate: { name: string; hp: number; maxHp: number; down: number; away: boolean; inside: boolean; dist: number; x: number; y: number; edge: boolean; mapX: number; mapZ: number } | null;
+  /** Segundos que quedan en el piso esperando ayuda. */
+  down: number;
+  /** Lo señalado por cualquiera de los dos. */
+  points: Array<{ id: number; x: number; y: number; edge: boolean; label: string; dist: number; mine: boolean }>;
   muted: boolean;
   cameraHint: string;
 }

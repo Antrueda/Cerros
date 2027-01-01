@@ -3,9 +3,11 @@ import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
+import {buildId} from './server/build-id.mjs';
 
 export default defineConfig(() => {
   return {
+    define: {__BUILD_ID__: JSON.stringify(buildId(path.resolve(__dirname, 'src')))},
     plugins: [
       react(),
       tailwindcss(),

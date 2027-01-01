@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
   ArrowUp, Axe, BookOpen, Box, ChevronsDown, Cloud, Crosshair, Ear, Flame, Flashlight, FlaskConical, Hammer, Hand, HeartPulse,
-  LogOut, Pause, Plus, Radio, RefreshCw, Shield, Sparkles, Square, Swords, Target, TriangleAlert, UserCheck, Volume2, VolumeX, Wine, Wind, X,
+  LogOut, MapPin, Pause, Plus, Radio, RefreshCw, Shield, Sparkles, Square, Swords, Target, TriangleAlert, UserCheck, Volume2, VolumeX, Wine, Wind, X,
 } from 'lucide-react';
 import { isMeleeWeapon, WEAPON_META, WEAPON_SLOTS } from '../game/rules';
 import type { BuildPieceId, HudSnapshot, WeaponId } from '../game/types';
@@ -44,7 +44,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = (p) => {
   const melee = isMeleeWeapon(hud.weapon);
   const running = hud.isSprinting;
   const prompt = touchPrompt(hud.contextPrompt);
-  const hurt = hud.inventory.bandages > 0 && (hud.bleeding > 0 || hud.hp < hud.maxHp * 0.6);
+  const hurt = hud.hp > 0 && hud.inventory.bandages > 0 && (hud.bleeding > 0 || hud.hp < hud.maxHp * 0.6);
   const ammo = (w: WeaponId): string | null => {
     const inv = hud.inventory;
     if (w === 'pistol') return `${inv.mag.pistol}/${inv.pistolAmmo}`;
@@ -101,7 +101,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = (p) => {
     ['Construir', Box, p.onBuild],
     ['Linterna', Flashlight, p.onFlashlight, hud.flashlightOn],
     ['Escuchar', Ear, p.onListen, hud.listenMode],
-    [hud.ally.mode === 'follow' ? 'Mateo: volver' : 'Llamar a Mateo', UserCheck, p.onAlly],
+    hud.mate ? ['Señalar', MapPin, p.onAlly] : [hud.ally.mode === 'follow' ? 'Mateo: volver' : 'Llamar a Mateo', UserCheck, p.onAlly],
     [hud.muted ? 'Activar sonido' : 'Silenciar', hud.muted ? VolumeX : Volume2, p.onMute],
     ...(hud.hasShelter && hud.phase === 'explore' ? [['Llamar horda', Radio, p.onHorde] as [string, typeof Flame, () => void]] : []),
     ['Ocultar botones', LogOut, p.onHide],
@@ -154,6 +154,12 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = (p) => {
             </div>
           )}
         </div>
+        {hud.mate && (
+          <div className="mt-1 text-[11px] leading-tight text-[#8fe2d9] hud-text-shadow">
+            <div className="truncate">{hud.mate.name}{hud.mate.inside ? (hud.mate.away ? ' · ausente' : '') : ' · en el menú'}</div>
+            <div className="mt-0.5 h-1.5 bg-black/60 rounded-sm overflow-hidden"><div className="h-full bg-[#58b8ad]" style={{ width: `${(hud.mate.hp / hud.mate.maxHp) * 100}%` }} /></div>
+          </div>
+        )}
         {hurt && (
           <button type="button" onClick={p.onBandage} className="mt-1.5 pointer-events-auto h-10 px-3 rounded-full bg-[#7a2620]/90 border border-[#ff9c8a]/60 text-[#fff1ec] text-xs font-semibold flex items-center gap-1.5 active:scale-95">
             <HeartPulse className="w-4 h-4" /> Vendaje ×{hud.inventory.bandages}
@@ -163,6 +169,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = (p) => {
 
       {/* Arriba a la derecha: solo morral, pantalla y pausa */}
       <div className="absolute right-3 top-3 flex gap-2">
+        {hud.mate && <button type="button" onClick={p.onAlly} aria-label="Señalar" className={`${ROUND} h-11 w-11 bg-[#1d3a37]/85 border-[#67cfc5]/60 text-[#c7f5f0]`}><MapPin className="w-5 h-5" /></button>}
         <button type="button" onClick={() => setBag(true)} aria-label="Morral y herramientas" className={`${ROUND} ${DARK} h-11 w-11`}><Plus className="w-5 h-5" /></button>
         <FullscreenButton className={`${ROUND} ${DARK} h-11 w-11`} />
         <button type="button" onClick={p.onPause} aria-label="Pausar" className={`${ROUND} ${DARK} h-11 w-11`}><Pause className="w-5 h-5" /></button>

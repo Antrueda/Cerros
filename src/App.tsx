@@ -3,6 +3,8 @@ import { CharacterCreator, WardrobePanel } from './components/CharacterCreator';
 import { CraftingPanel } from './components/CraftingPanel';
 import { JournalModal } from './components/JournalModal';
 import { MobileTouchControls } from './components/MobileTouchControls';
+import { CoopOverlay } from './components/CoopOverlay';
+import { OnlinePanel } from './components/OnlinePanel';
 import { PlayingHud } from './components/PlayingHud';
 import { SkillsRadioModal } from './components/SkillsRadioModal';
 import { StatusModal } from './components/StatusModal';
@@ -16,6 +18,7 @@ import {
   normalizeCharacter,
   DEFAULT_LOADOUT,
 } from './game/rules';
+import { cleanCode } from './game/net/room';
 import type { CharacterProfile, HudSnapshot } from './game/types';
 
 const STORAGE_CHAR_KEY = 'cerros_ceniza_character_v1';
@@ -132,6 +135,10 @@ const INITIAL_HUD: HudSnapshot = {
   lootMinimap: [],
   floatingCallouts: [],
   enemyBars: [],
+  room: null,
+  mate: null,
+  down: 0,
+  points: [],
   muted: false,
   cameraHint: 'Exploración',
 };
@@ -145,6 +152,10 @@ export default function App() {
     if (typeof window === 'undefined') return false;
     return window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 900;
   });
+
+  const [invited] = useState(() => cleanCode(new URLSearchParams(window.location.search).get('sala') ?? ''));
+  const [online, setOnline] = useState(invited !== '');
+  const guest = Boolean(hud.room && !hud.room.host && hud.room.status !== 'closed');
 
   useEffect(() => {
     const el = mountRef.current;
@@ -180,6 +191,8 @@ export default function App() {
           onStart={() => engineRef.current?.startGame()}
           onContinue={() => engineRef.current?.continueSavedGame()}
           onOpenCreator={() => engineRef.current?.setScreen('creator')}
+          onOnline={() => setOnline(true)}
+          roomCode={hud.room?.host && hud.room.status !== 'closed' ? hud.room.code : ''}
           ready={hud.ready}
           hasSavedGame={hud.hasSavedGame}
           difficulty={hud.difficulty}
@@ -191,11 +204,29 @@ export default function App() {
         />
       )}
 
+      {hud.screen === 'title' && online && (
+        <OnlinePanel
+          hud={hud}
+          invited={invited}
+          onCreate={() => engineRef.current?.openRoom(true)}
+          onJoin={(code) => engineRef.current?.openRoom(false, code)}
+          onLeave={() => engineRef.current?.closeRoom()}
+          onStart={() => engineRef.current?.startGame()}
+          onContinue={() => engineRef.current?.continueSavedGame()}
+          onOpenCreator={() => engineRef.current?.setScreen('creator')}
+          onClose={() => {
+            if (guest) engineRef.current?.closeRoom();
+            setOnline(false);
+          }}
+        />
+      )}
+
       {hud.screen === 'creator' && (
         <CharacterCreator
           profile={profile}
           onChange={handleProfileChange}
-          onConfirm={() => engineRef.current?.startGame()}
+          // El invitado espera a que empiece quien creó la sala.
+          onConfirm={() => (guest ? engineRef.current?.setScreen('title') : engineRef.current?.startGame())}
           onBack={() => engineRef.current?.setScreen('title')}
           onFocusFace={(close) => engineRef.current?.setCreatorCloseUp(close)}
         />
@@ -232,6 +263,8 @@ export default function App() {
           onToggleTouch={() => setShowTouchControls((prev) => !prev)}
         />
       )}
+
+      {hud.screen === 'playing' && hud.room && <CoopOverlay hud={hud} touch={showTouchControls} />}
 
       {hud.screen === 'playing' && showTouchControls && (
         <MobileTouchControls
@@ -302,6 +335,8 @@ export default function App() {
           onRestart={() => engineRef.current?.startGame()}
           onOpenCreator={() => engineRef.current?.setScreen('creator')}
           onTitle={() => engineRef.current?.setScreen('title')}
+          onInvite={() => engineRef.current?.openRoom(true)}
+          onLeaveRoom={() => engineRef.current?.closeRoom()}
         />
       )}
     </main>

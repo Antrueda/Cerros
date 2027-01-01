@@ -1,6 +1,7 @@
 import React from 'react';
 import type { HudSnapshot } from '../game/types';
 import type { QualityChoice } from '../game/quality';
+import { RoomInvite } from './OnlinePanel';
 import { FullscreenButton } from './FullscreenButton';
 
 const QUALITY_LABELS: Record<QualityChoice, string> = { auto: 'Automática', baja: 'Baja', media: 'Media', alta: 'Alta' };
@@ -14,6 +15,8 @@ interface StatusModalProps {
   onRestart: () => void;
   onOpenCreator: () => void;
   onTitle: () => void;
+  onInvite: () => void;
+  onLeaveRoom: () => void;
 }
 
 export const StatusModal: React.FC<StatusModalProps> = ({
@@ -25,23 +28,27 @@ export const StatusModal: React.FC<StatusModalProps> = ({
   onRestart,
   onOpenCreator,
   onTitle,
+  onInvite,
+  onLeaveRoom,
 }) => {
+  const room = hud.room && (hud.room.host || hud.room.status === 'connected') ? hud.room : null;
+  const guest = Boolean(room && !room.host);
   const isVictory = mode === 'gameover' && hud.victory;
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-black/62">
       <div className="w-full max-w-md max-h-full overflow-y-auto hud-panel-solid rounded-lg p-6 short:py-3 text-center">
         <h2 className="font-display text-4xl font-bold tracking-wide text-[#f4efe3]">
-          {mode === 'paused' ? 'Juego en pausa' : isVictory ? 'Refugio asegurado' : 'Refugio caído'}
+          {mode === 'paused' ? (hud.mate ? 'El juego sigue' : 'Juego en pausa') : isVictory ? 'Refugio asegurado' : 'Refugio caído'}
         </h2>
         <p className="text-sm text-[#c2bbb0] mt-1.5">
           {mode === 'paused'
-            ? 'Respira un segundo antes de volver a las calles de Bogotá.'
+            ? hud.mate ? `Con ${hud.mate.name} en la partida no se puede pausar: busca un lugar seguro.` : 'Respira un segundo antes de volver a las calles de Bogotá.'
             : isVictory
-              ? 'Resististe las 5 oleadas y aseguraste La Loma.'
+              ? hud.mate ? 'Resistieron las 5 oleadas y aseguraron La Loma.' : 'Resististe las 5 oleadas y aseguraste La Loma.'
               : hud.shelter.integrity <= 0
                 ? 'La horda derribó el portón y entró al refugio.'
-                : 'No lograste sobrevivir al ataque en las calles de ceniza.'}
+                : hud.mate ? 'Cayeron los dos en las calles de ceniza.' : 'No lograste sobrevivir al ataque en las calles de ceniza.'}
         </p>
 
         <div className="mt-5 grid grid-cols-3 gap-2.5 text-center">
@@ -99,6 +106,20 @@ export const StatusModal: React.FC<StatusModalProps> = ({
           <p className="mt-1.5 text-[11px] text-[#a8a193]">El juego usa ahora calidad {QUALITY_LABELS[hud.quality].toLowerCase()}, según la fluidez de tu equipo.</p>
         )}
 
+        {!guest && (
+          <div className="mt-5 pt-4 border-t border-white/10 space-y-2">
+            {!room || room.status === 'closed' ? (
+              <>
+                {room?.error && <p role="alert" className="text-xs text-[#ffb4a6]">{room.error}</p>}
+                <button type="button" onClick={onInvite} className="w-full py-2 rounded bg-[#2a4a47] hover:bg-[#355e5a] text-[#eafaf8] text-xs font-semibold cursor-pointer">Invitar a alguien a tu partida</button>
+              </>
+            ) : room.status === 'waiting' ? <RoomInvite code={room.code} /> : (
+              <p role="status" className="text-xs text-[#c2bbb0]">{room.status === 'opening' ? 'Creando la sala…' : `${hud.mate?.name ?? 'Tu compañero'} está en tu partida.`}</p>
+            )}
+            {room && room.status !== 'closed' && <button type="button" onClick={onLeaveRoom} className="text-xs text-[#c2bbb0] hover:text-[#f4efe3] underline cursor-pointer">Cerrar la sala</button>}
+          </div>
+        )}
+
         <div className="mt-6 flex flex-col gap-2">
           {mode === 'paused' ? (
             <button
@@ -106,8 +127,10 @@ export const StatusModal: React.FC<StatusModalProps> = ({
               onClick={onResume}
               className="w-full py-2.5 rounded bg-[#d99f38] hover:bg-[#eab34a] text-[#141512] font-semibold text-sm cursor-pointer"
             >
-              Reanudar
+              {hud.mate ? 'Volver al juego' : 'Reanudar'}
             </button>
+          ) : guest ? (
+            <p role="status" className="py-2 text-sm text-[#f4efe3]">Esperando a que {hud.mate?.name ?? 'tu compañero'} vuelva a empezar…</p>
           ) : (
             <button
               type="button"
@@ -119,11 +142,15 @@ export const StatusModal: React.FC<StatusModalProps> = ({
             </button>
           )}
           <FullscreenButton label className="w-full py-2 rounded bg-[#232622] hover:bg-[#31352f] text-[#ece5d5] text-xs font-medium cursor-pointer flex items-center justify-center gap-2" />
-          <div className="grid grid-cols-2 gap-2">
+          {guest ? (
+            <button type="button" onClick={onLeaveRoom} className="py-2 rounded bg-[#232622] hover:bg-[#31352f] text-[#ece5d5] text-xs font-medium cursor-pointer">Salir de la sala</button>
+          ) : <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
+              disabled={Boolean(hud.mate)}
+              title={hud.mate ? 'Con alguien en la partida, cámbiate en el armario del refugio' : undefined}
               onClick={onOpenCreator}
-              className="py-2 rounded bg-[#232622] hover:bg-[#31352f] text-[#ece5d5] text-xs font-medium cursor-pointer"
+              className="py-2 rounded bg-[#232622] hover:bg-[#31352f] text-[#ece5d5] text-xs font-medium cursor-pointer disabled:opacity-40 disabled:cursor-default"
             >
               Personaje
             </button>
@@ -134,7 +161,7 @@ export const StatusModal: React.FC<StatusModalProps> = ({
             >
               {mode === 'paused' ? 'Reiniciar' : 'Menú principal'}
             </button>
-          </div>
+          </div>}
         </div>
       </div>
     </div>
