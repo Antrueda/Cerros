@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { BoxObstacle } from './types';
 import { STAIRS } from './stairs';
+import { distant } from './distant';
 import { stoneMaterials } from './stone';
 import { groundAt, type BuildingStyle as Style, type District, type DistrictLook } from './districts';
 
@@ -244,6 +245,21 @@ function building(b: Batch, ob: { x: number; z: number; w: number; d: number; h:
   for (const i of faces) facade(b, ob, FACES[i], { style, tint, windows: true, door: i === door, rnd, lamps });
 }
 
+/** Casas del cerro: zócalo de piedra y ventanas de marco rojo por las dos caras. */
+function lodgeTrim(b: Batch, ob: BoxObstacle, y: number) {
+  const alongX = ob.w > ob.d;
+  const long = Math.max(ob.w, ob.d);
+  const put = (mat: string, s: number, at: number, tall: number, wide: number, thick: number, tint: THREE.Color) =>
+    b.box(mat, ob.x + (alongX ? s : 0), y + at, ob.z + (alongX ? 0 : s), alongX ? wide : thick, tall, alongX ? thick : wide, tint, 2.6);
+  put('muro', 0, 0.3, 0.6, long + 0.06, 0.5, new THREE.Color(1.4, 1.35, 1.2));
+  const n = Math.floor(long / 3.2);
+  for (let i = 0; i < n; i++) {
+    const s = ((i + 0.5) / n - 0.5) * long;
+    put('liso', s, 1.75, 1.3, 1.2, 0.48, RED);
+    for (const k of [-1, 1]) put('liso', s + k * 0.27, 1.75, 1.1, 0.46, 0.52, GLASS);
+  }
+}
+
 function walls(b: Batch, ob: BoxObstacle) {
   const y = ob.y ?? 0;
   if (ob.id.startsWith('tronco_')) return;
@@ -251,6 +267,8 @@ function walls(b: Batch, ob: BoxObstacle) {
     const terrace = !ob.id.startsWith('cerro_borde');
     // Las terrazas se sostienen con muros de piedra; los riscos de los lados son tierra y roca.
     if (terrace) b.box('muro', ob.x, ob.h / 2 - 0.15, ob.z, ob.w, ob.h - 0.3, ob.d, WHITE, 2.6);
+    // Junto a la carrilera el corte del cerro se sostiene con muro de piedra.
+    else if (/borde_f[we]/.test(ob.id)) b.box('muro', ob.x, ob.h / 2 - 0.15, ob.z, ob.w, ob.h - 0.3, ob.d, new THREE.Color(1.1, 1.05, 0.95), 3.4);
     else b.box('concreto', ob.x, ob.h / 2 - 0.15, ob.z, ob.w, ob.h - 0.3, ob.d, EARTH, 4);
     b.box('concreto', ob.x, ob.h - 0.15, ob.z, ob.w + 0.3, 0.3, ob.d + 0.3, MOSS, 5);
     if (terrace) b.box('laja', ob.x, ob.h - 0.14, ob.z + ob.d / 2 - 0.05, ob.w, 0.32, 0.6, WHITE, 3);
@@ -299,6 +317,14 @@ function walls(b: Batch, ob: BoxObstacle) {
   if (ob.id.startsWith('clau_') && ob.kind === 'wall') {
     b.box('cal', ob.x, y + ob.h / 2, ob.z, ob.w, ob.h, ob.d, WHITE, 6);
     b.box('liso', ob.x, y + ob.h + 0.06, ob.z, ob.w + 0.24, 0.14, ob.d + 0.24, TILE);
+    if (/^clau_(caseta|ermita|fun|sanisidro|taller)/.test(ob.id) && ob.h > 3) lodgeTrim(b, ob, y);
+    return;
+  }
+  if (ob.id.startsWith('fun_')) {
+    // Vagón: lata roja abajo, marco crema y el hueco de las ventanas.
+    b.box('liso', ob.x, y + ob.h / 2, ob.z, ob.w, ob.h, ob.d, new THREE.Color('#9e2420'));
+    b.box('liso', ob.x, y + ob.h, ob.z, ob.w + 0.06, 0.1, ob.d + 0.06, new THREE.Color('#b8ab8c'));
+    for (const s of [-1, 1]) b.box('liso', ob.x + (ob.w > ob.d ? s * (ob.w / 2 - 0.06) : 0), y + 1.9, ob.z + (ob.w > ob.d ? 0 : s * (ob.d / 2 - 0.06)), 0.12, 1.7, 0.12, new THREE.Color('#b8ab8c'));
     return;
   }
   if (ob.id.startsWith('tabla_')) return b.box('liso', ob.x, y + ob.h / 2, ob.z, ob.w, ob.h, ob.d, PLANK);
@@ -553,9 +579,10 @@ function house(b: Batch, y: number, wall: number, from: number, to: number, arca
 
 /** Pinos, rocas al pie de los riscos y maleza regada por las terrazas. */
 function hillside(b: Batch, d: District, rnd: () => number) {
-  for (const [i, [x, z, s]] of d.look.trees.entries()) b.add(['Pine_5', 'Pine_1', 'Pine_5', 'Pine_4'][i % 4], place(x, groundAt(d, x, z), z, rnd() * 6.28, s, s, s), PINE, 'pino');
-  const things = d.obstacles.filter((ob) => !ob.id.startsWith('cerro_'));
-  const { paved = [], houses = [] } = d.look;
+  for (const [i, [x, z, s]] of d.look.trees.entries()) b.add(i % 5 === 3 ? 'Pine_4' : 'Pine_5', /* Pine_1 trae tres mil triángulos solo de corteza */ place(x, groundAt(d, x, z), z, rnd() * 6.28, s, s, s), PINE, 'pino');
+  const things = d.obstacles.filter((ob) => !/^cerro_(?!cauce)/.test(ob.id));
+  const { paved = [], houses = [], wild = [] } = d.look;
+  const inside = (x: number, z: number) => wild.some(([x0, x1, z0, z1]) => x > x0 - 0.6 && x < x1 + 0.6 && z > z0 - 2.1 && z < z1 + 2.1);
   for (const [x, from, to, arcade] of houses) house(b, groundAt(d, x * 0.95, (from + to) / 2), x, from, to, arcade);
   const free = (x: number, z: number, m: number) =>
     things.every((ob) => Math.abs(x - ob.x) > ob.w / 2 + m || Math.abs(z - ob.z) > ob.d / 2 + m) &&
@@ -567,22 +594,33 @@ function hillside(b: Batch, d: District, rnd: () => number) {
     if (!ob.id.startsWith('cerro_borde')) continue;
     for (const f of FACES) {
       const length = f.nx ? ob.d : ob.w;
-      for (let s = -length / 2 + 1; s < length / 2; s += 1.7 + rnd() * 1.6) {
+      // En los costados nuevos, piedras más grandes y más separadas: tapan lo mismo con la mitad.
+      const big = Math.abs(ob.x + f.nx * (ob.w / 2)) > 22.5 || Math.abs(ob.z + f.nz * (ob.d / 2)) > 58.5 ? 1.5 : 1;
+      for (let s = -length / 2 + 1; s < length / 2; s += (1.7 + rnd() * 1.6) * big) {
         const x = ob.x + (f.nx ? f.nx * (ob.w / 2) : s);
         const z = ob.z + (f.nz ? f.nz * (ob.d / 2) : s);
         const y = groundAt(d, x + f.nx * 0.5, z + f.nz * 0.5);
         // Solo la cara que queda a la vista: hacia adentro del barrio y por encima del piso de al lado.
-        if (y >= ob.h - 0.5 || Math.abs(x + f.nx) > 22 || Math.abs(z + f.nz) > 58 || !free(x, z, 1.3)) continue;
-        for (let up = y; up < Math.min(ob.h - 0.8, y + 7); up += 1.7 + rnd()) {
-          const k = 1 + rnd() * 0.7;
-          b.add(`Rock_Medium_${1 + Math.floor(rnd() * 3)}`, place(x - f.nx * (0.55 + rnd() * 0.3), up, z - f.nz * (0.55 + rnd() * 0.3), rnd() * 6.28, k, k, k), STONE);
+        if (y >= ob.h - 0.5 || !inside(x + f.nx * 0.5, z + f.nz * 0.5) || !free(x, z, 1.3)) continue;
+        for (let up = y; up < Math.min(ob.h - 0.8, y + 7); up += (1.7 + rnd()) * big) {
+          const k = (1 + rnd() * 0.7) * big;
+          b.add(rnd() < 0.15 ? 'Rock_Medium_1' : 'Rock_Medium_2', place(x - f.nx * (0.55 + rnd() * 0.3), up, z - f.nz * (0.55 + rnd() * 0.3), rnd() * 6.28, k, k, k), STONE);
         }
       }
     }
   }
-  for (let i = 0; i < 900; i++) {
-    const x = (rnd() - 0.5) * 43;
-    const z = (rnd() - 0.5) * 112;
+  // Piedras a los lados de la quebrada.
+  for (const ob of d.obstacles) {
+    if (!ob.id.startsWith('cerro_cauce')) continue;
+    for (const s of [-1, 1]) for (let z = ob.z - ob.d / 2 + 0.6; z < ob.z + ob.d / 2; z += 1.1 + rnd() * 1.5) {
+      if (d.obstacles.some((o) => o.id.startsWith('tabla_q') && Math.abs(z - o.z) < 1.6)) continue;
+      const k = 0.3 + rnd() * 0.4;
+      b.add('Rock_Medium_2', place(ob.x + s * (ob.w / 2 - 0.1), ob.h - 0.1, z, rnd() * 6.28, k, k, k), STONE);
+    }
+  }
+  for (const [x0, x1, z0, z1] of wild) for (let i = 0; i < (x1 - x0) * (z1 - z0) * 0.187; i++) {
+    const x = x0 + rnd() * (x1 - x0);
+    const z = z0 + rnd() * (z1 - z0);
     if (!free(x, z, 0.3)) continue;
     const y = groundAt(d, x, z);
     const k = rnd();
@@ -723,6 +761,9 @@ export async function loadCity(district: District, maxAnisotropy: number): Promi
   const all = new Set<THREE.MeshStandardMaterial>();
   for (const list of pieces.values()) for (const m of list) all.add(m.material as THREE.MeshStandardMaterial);
   for (const m of stones.values()) all.add(m);
+  // De lejos, un pino con la tercera parte de los triángulos se ve igual.
+  const pines = (group.children as THREE.Mesh[]).filter((m) => m.name === 'ciudad_pino').map((mesh) => ({ mesh, near: mesh.geometry, far: mesh.geometry }));
+  await Promise.all(pines.map(async (p) => { p.near.computeBoundingSphere(); p.near.computeBoundingBox(); p.far = await distant(p.near, 0.35, 0.3); }));
   const textures = new Set<THREE.Texture>();
   for (const m of all) for (const t of [m.map, m.normalMap]) if (t) { t.anisotropy = Math.min(8, maxAnisotropy); textures.add(t); }
   return {
@@ -731,13 +772,15 @@ export async function loadCity(district: District, maxAnisotropy: number): Promi
     asphalt: b.material('asfalto'),
     grime: b.material('concreto').map!,
     view(from) {
-      for (const m of group.children as THREE.Mesh[]) if (/pasto|planta|adorno/.test(m.name)) m.visible = m.geometry.boundingSphere ? m.geometry.boundingSphere.distanceToPoint(from) < 32 : true;
+      for (const m of group.children as THREE.Mesh[]) if ((district.look.pines ? /pasto|planta|adorno|hojas/ : /pasto|planta|adorno/).test(m.name)) m.visible = m.geometry.boundingSphere ? m.geometry.boundingSphere.distanceToPoint(from) < (district.look.pines ? 20 : 32) : true;
+      for (const p of pines) p.mesh.geometry = p.near.boundingBox!.distanceToPoint(from) > 24 ? p.far : p.near;
     },
     setGrass(share) {
       const size = pieces.get('Grass_Common_Tall')![0].geometry.index!.count;
       for (const m of group.children as THREE.Mesh[]) if (m.name === 'ciudad_pasto') m.geometry.setDrawRange(0, Math.round((m.geometry.index!.count / size) * share) * size);
     },
     dispose() {
+      for (const p of pines) { p.near.dispose(); p.far.dispose(); }
       group.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); if (m.name === 'contacto') (m.material as THREE.Material).dispose(); });
       for (const list of pieces.values()) for (const m of list) m.geometry.dispose();
       all.forEach((m) => m.dispose());

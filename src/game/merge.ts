@@ -142,7 +142,7 @@ export function mergeStatic(root: THREE.Object3D, keep: Iterable<THREE.Object3D>
     m.geometry.dispose();
   }
   root.add(group);
-  const blocks: { mesh: THREE.Mesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry; away: THREE.BufferGeometry }[] = [];
+  const blocks: { mesh: THREE.Mesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry; away: THREE.BufferGeometry; rock: boolean }[] = [];
   /** Lo de la calle que no pasa de un piso: de lejos ni se ve. */
   const low = (group.children as THREE.Mesh[]).filter((m) => { m.geometry.computeBoundingBox(); return m.geometry.boundingBox!.max.y < 4.6 && m.geometry.index!.count < 9000; });
   let gone = false;
@@ -158,7 +158,7 @@ export function mergeStatic(root: THREE.Object3D, keep: Iterable<THREE.Object3D>
         near.computeBoundingSphere();
         near.computeBoundingBox();
         const far = await distant(near, 0.3, 0.06);
-        blocks.push({ mesh, near, far, away: await distant(far, 0.35, 0.3) });
+        blocks.push({ mesh, near, far, away: await distant(far, 0.35, 0.3), rock: mesh.name.includes('roca') || (mesh.material as Std).name === 'roca' });
         // Un respiro entre manzanas, para no trabar la imagen.
         await new Promise((r) => setTimeout(r));
       }
@@ -169,7 +169,9 @@ export function mergeStatic(root: THREE.Object3D, keep: Iterable<THREE.Object3D>
       for (const b of blocks) {
         const gap = b.near.boundingBox!.distanceToPoint(from);
         if (gap > FAR) away.push(b.mesh);
-        b.mesh.geometry = gap > AWAY ? b.away : gap > FAR ? b.far : b.near;
+        // Una roca pierde detalle sin que se note mucho antes que una fachada.
+        const k = b.rock ? 0.4 : 1;
+        b.mesh.geometry = gap > AWAY * k ? b.away : gap > FAR * k ? b.far : b.near;
       }
     },
     dispose() {

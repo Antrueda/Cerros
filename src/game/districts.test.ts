@@ -61,7 +61,7 @@ test('los hallazgos no se confunden entre barrios', () => {
 
 test('las cabinas pasan por encima del cerro y se cruzan a la misma altura', () => {
   const d = DISTRICTS.monserrate;
-  const [up, down] = d.ziplines;
+  const [up, down] = d.ziplines.filter((z) => z.cabin);
   for (let i = 0; i <= 100; i++) {
     const p = ridePoint(up, i / 100);
     assert.ok(p.y >= groundAt(d, p.x - 2.2, p.z) - 0.01 && p.y >= groundAt(d, p.x + 2.2, p.z) - 0.01, `choca en z ${p.z}`);

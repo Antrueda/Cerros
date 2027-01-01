@@ -13,6 +13,7 @@ import type {
   ZiplineDef,
 } from './types';
 import { CHAPINERO_GROWN, CHAPINERO_INTERIORS, CHAPINERO_LOOT, CHAPINERO_RESIDENTS, chapineroGrownZone } from './chapineroGrande';
+import { MON_FLARES, MON_GAPS, MON_GROWN, MON_INTERIORS, MON_LOOT, MON_NEW_TREES, MON_PAVED, MON_RESIDENTS, MON_WILD, cliff, monGrownZone } from './monserrateGrande';
 import * as centro from './worldData';
 import { GROWN_DOORS, GROWN_FLARES, GROWN_INTERIORS, GROWN_LOOT, GROWN_OBSTACLES, GROWN_RESIDENTS, grownZone } from './centroGrande';
 
@@ -44,6 +45,8 @@ export interface DistrictLook {
   /** Color del suelo cuando no es asfalto. */
   ground?: string;
   /** Piso de piedra o ladrillo sobre el monte: x, z, ancho, fondo. */
+  /** Franjas donde crece maleza: x0, x1, z0, z1. */
+  wild?: Array<[number, number, number, number]>;
   paved?: Array<[x: number, z: number, w: number, d: number, stone: 'laja' | 'espiga' | 'losa']>;
   /** Fachadas blancas de marcos rojos contra el risco: pared en x, de z a z, y si es de arcos sobre piedra. */
   houses?: Array<[x: number, from: number, to: number, arcade: boolean]>;
@@ -385,7 +388,8 @@ const RISE = 3;
 const TIERS: Array<[top: number, from: number, to: number]> = [[3, 8, 26], [6, -10, 8], [9, -28, -10], [12, -58, -28]];
 /** Gradas pegadas al borde `z`, de una terraza a la siguiente. */
 const stairs = (id: string, x: number, z: number, y: number, w = 4) => flight(`grada_${id}`, x, z + 5, 'z-', 5, w, y, RISE);
-const rim = (id: string, x: number, z: number, w: number, d: number, h: number): BoxObstacle => ({ id: `cerro_borde_${id}`, x, z, w, d, h, kind: 'terrace' });
+/** Un pino de los riscos no puede quedar en el paso que se abrió. */
+const offGap = ([x, z]: [number, number, number]) => MON_GAPS.every(([x0, x1, z0, z1]) => x < x0 - 1 || x > x1 + 1 || z < z0 - 1.4 || z > z1 + 1.4);
 const MONSERRATE_TREES: Array<[number, number, number]> = [
   // Sobre los riscos que cierran el cerro.
   ...[52, 45, 38, 31, 24, 17, 10, 3, -4, -11, -18, -25, -32, -39, -46, -53].flatMap((z, i): Array<[number, number, number]> => [
@@ -400,9 +404,10 @@ const MONSERRATE_OBSTACLES: BoxObstacle[] = [
   ...TIERS.map(([h, a, b], i): BoxObstacle => ({ id: `cerro_${i + 1}`, x: 0, z: (a + b) / 2, w: 44, d: b - a, h, kind: 'terrace', climbable: true })),
   ...stairs('1', 15, 26, 0), ...stairs('2', -16, 8, 3), ...stairs('3', 15, -10, 6), ...stairs('4', 8, -28, 9, 14),
   // Riscos: tan altos que ni trepando se salta al otro lado.
-  rim('sur', 0, 59.5, 62, 7, 8),
-  ...[-1, 1].flatMap((s) => [rim(`b${s}`, s * 26.5, 41, 9, 30, 8), ...TIERS.map(([h, a, b], i) => rim(`${i}${s}`, s * 26.5, (a + b) / 2, 9, b - a, i === 3 ? 18 : h + RISE + 5))]),
-  rim('norte', 0, -61.5, 62, 7, 18),
+  ...cliff('sur', -31, 31, 56, 63, 8),
+  ...[-31, 22].flatMap((x) => [...cliff(`b${x}`, x, x + 9, 26, 56, 8), ...TIERS.flatMap(([h, a, b], i) => cliff(`${i}${x}`, x, x + 9, a, b, i === 3 ? 18 : h + RISE + 5))]),
+  ...cliff('norte', -31, 31, -65, -58, 18),
+  ...MON_GROWN,
   ...MONSERRATE_TREES.filter(([x, z]) => Math.abs(x) < 21 && Math.abs(z) < 56).map(([x, z], i): BoxObstacle => ({ id: `tronco_${i}`, x, z, w: 0.5, d: 0.5, h: 4, y: tierAt(z), kind: 'pillar' })),
 
   // Estación de abajo.
@@ -483,6 +488,7 @@ const MONSERRATE: District = {
     { id: 'floor_estacion', x: -14, z: 41, w: 9, d: 9, y: 0.04, color: 0x77705f, ceilingY: 4.8, label: 'Estación del teleférico' },
     { id: 'floor_cima', x: -14, z: -32.4, w: 9, d: 8, y: 12.04, color: 0x77705f, ceilingY: 16.8, label: 'Estación de la cima' },
     { id: 'floor_santuario', x: 8, z: -46, w: 13.4, d: 17.4, y: 12.04, color: 0x8a7a62, ceilingY: 20, label: 'Santuario de Monserrate' },
+    ...MON_INTERIORS,
   ],
   electric: [],
   toxic: [{ id: 'spore_viacrucis', x: -4.6, z: 2.4, radius: 3.4 }, { id: 'spore_cima', x: -17, z: -52, radius: 3.6 }],
@@ -501,6 +507,7 @@ const MONSERRATE: District = {
     { id: 'mon_saqueadores', x: 18.6, z: -20, y: 9, rare: true, items: { shotgunAmmo: 6, pistolAmmo: 10, scrap: 3 } },
     { id: 'mon_cima', x: -17, z: -52, y: 12, rare: true, items: { arrows: 8, wood: 4, cloth: 3 } },
     { id: 'mon_altar', x: 12.6, z: -52.6, y: 12.5, rare: true, items: { pistolAmmo: 14, shotgunAmmo: 6, gunpowder: 5, scrap: 5, alcohol: 3 } },
+    ...MON_LOOT,
   ],
   notes: notesOf('monserrate'),
   ziplines: zipsOf('monserrate'),
@@ -512,15 +519,16 @@ const MONSERRATE: District = {
     ['saqueador', 5, -21], ['saqueador', 13, -17], ['saqueador', -8, -13.6],
     ['errante', -4, -33], ['errante', 18, -46], ['chasqueador', -8, -46],
     ['chasqueador', 8, -43], ['bruto', 8, -49],
+    ...MON_RESIDENTS,
   ],
   ambush: [['errante', 12, 22], ['chasqueador', -8, 11], ['errante', 0, -2]],
-  flares: [[0, 44], [12, 12], [-14, 1], [12, -30.6]],
+  flares: [[0, 44], [12, 12], [-14, 1], [12, -30.6], ...MON_FLARES],
   crowd: [['errante', -4, -39], ['errante', -2, -34.5], ['chasqueador', -8, -47.5], ['errante', -7, -43]],
   guard: { x: 2.6, z: 52.6 },
   bench: { x: 11.6, z: -12.7 },
   tunnel: null,
   water: null,
-  zoneAt: monserrateZone,
+  zoneAt: (x, z, y) => monGrownZone(x, z, y) ?? monserrateZone(x, z, y),
   look: {
     styles: {},
     // La ciudad que se ve desde el mirador.
@@ -528,7 +536,7 @@ const MONSERRATE: District = {
       const k = (i * 7 + j * 5) % 11;
       return [x + (k % 3) * 2, z + (k % 4), 10, 10, [10, 16, 22, 13, 28, 10, 19, 13, 34, 16, 22][k], k % 3 === 0 ? 'industrial' : 'comercial', ['#6d4a3c', '#8a7d62', '#a8643e', '#70463a'][k % 4]];
     })),
-    trees: MONSERRATE_TREES,
+    trees: [...MONSERRATE_TREES.filter(offGap), ...MON_NEW_TREES],
     pines: true,
     ground: '#adb38b',
     paved: [
@@ -537,14 +545,22 @@ const MONSERRATE: District = {
       [-16, 5, 4.6, 6, 'laja'], [-0.5, 0.4, 35.6, 3.6, 'laja'], [15, -3.2, 4.6, 3.6, 'laja'],
       [-14, -19, 16, 18, 'espiga'], [8, -19, 28, 18, 'laja'],
       [6.5, -32.5, 31, 9, 'laja'], [-14, -38.6, 10, 3.6, 'laja'], [18.6, -47.4, 6.6, 20.8, 'espiga'],
+      ...MON_PAVED,
     ],
-    houses: [[-22, -27.4, -11, false], [22, -26, -11, true], [22, -55, -38, false]],
+    wild: [[-21.5, 21.5, -56, 56], ...MON_WILD],
+    houses: [[-22, -27.4, -11, false], [22, -26, -11, true], [22, -55, -38, false], [58, -92, -62, false]],
     mist: 0.013,
-    fires: [[-15, 18], [10, -15], [6, -32]],
-    lamps: [[-6.4, 47], [12, 30], [-12, 12], [19, -6.6], [-0.6, -24.6], [-6.6, -30.4], [18.6, -36]],
+    fires: [[-15, 18], [10, -15], [6, -32], [-37, 52], [-20, -82.4], [16, -76.4], [36.4, -58.6]],
+    lamps: [[-6.4, 47], [12, 30], [-12, 12], [19, -6.6], [-0.6, -24.6], [-6.6, -30.4], [18.6, -36],
+      [-33, 36.4], [-32.4, 21], [-56, 7], [-32.6, -13], [-51.4, -46], [38, 42], [54, 48], [38.6, -30], [35, -45.6], [-4, -76.6], [-27.6, -76.6], [16, -82.6], [27, -84]],
     sidewalks: [], crosswalks: [], manholes: [], drains: [], bollards: [], laneDashes: [],
-    peaks: [[-92, -30, 52, 62], [-96, 40, 44, 40], [96, -44, 54, 70], [98, 30, 44, 44], [-30, -112, 56, 74], [40, -116, 56, 82]],
+    peaks: [[-92, -30, 52, 62], [-96, 40, 44, 40], [96, -44, 54, 70], [98, 30, 44, 44], [-34, -134, 56, 74], [40, -136, 56, 82]],
     signs: [
+      { x: 45.2, y: 3.5, z: 38.06, yaw: 0, w: 4.6, text: 'FUNICULAR', color: '#8f2c27' },
+      { x: 45.2, y: 15.4, z: -28.06, yaw: Math.PI, w: 4.6, text: 'FUNICULAR', color: '#8f2c27' },
+      { x: 45, y: 15.3, z: -41.94, yaw: 0, w: 5, text: 'CASA SAN ISIDRO', color: '#6e1c1a' },
+      { x: 17.94, y: 15, z: -69.4, yaw: -EAST, w: 3, text: 'TALLER', color: '#2f6b47' },
+      { x: -48.94, y: 2.9, z: 51.2, yaw: EAST, w: 3, text: 'GUARDABOSQUES', color: '#2f6b47' },
       { x: -9.4, y: 4.2, z: 41, yaw: EAST, w: 5, text: 'TELEFÉRICO', color: '#8f2c27' },
       { x: 9, y: 5.75, z: 15.98, yaw: 0, w: 2.8, text: 'TAMALES Y CHOCOLATE', color: '#8a5c16' },
       { x: 2.6, y: 11.75, z: -13.62, yaw: 0, w: 2.8, text: 'OBLEAS · FRITANGA', color: '#2f6b47' },

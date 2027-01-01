@@ -272,6 +272,66 @@ function makeCableCar(line: ZiplineDef, group: THREE.Group): THREE.Group[] {
   });
 }
 
+/** La quebrada: una sola malla que baja por los cauces y cae en cada terraza hasta la poza. */
+function brook(d: District): THREE.Mesh {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const c = canvas.getContext('2d')!;
+  c.fillStyle = 'rgba(38,66,66,0.72)';
+  c.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 90; i++) {
+    c.fillStyle = `rgba(214,232,228,${0.08 + ((i * 37) % 10) / 34})`;
+    const [x, y, long] = [(i * 53) % 128, (i * 91) % 128, 10 + ((i * 29) % 34)];
+    // Repetido arriba para que no se note la costura.
+    for (const lift of [0, 128]) c.fillRect(x, y - lift, 1 + (i % 3), long);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  let run = 0;
+  const strip = (x0: number, x1: number, z0: number, y0: number, z1: number, y1: number) => {
+    const n = pos.length / 3;
+    const long = Math.hypot(z1 - z0, y1 - y0);
+    // En la caída el agua va más estirada y blanca.
+    const next = run + long * (y0 - y1 > 0.5 ? 0.16 : 0.34);
+    pos.push(x0, y0, z0, x1, y0, z0, x0, y1, z1, x1, y1, z1);
+    uv.push(0, -run, 2, -run, 0, -next, 2, -next);
+    idx.push(n, n + 2, n + 1, n + 1, n + 2, n + 3);
+    run = next;
+  };
+  const beds = d.obstacles.filter((o) => o.id.startsWith('cerro_cauce')).sort((a, b) => a.z - b.z);
+  beds.forEach((o, i) => {
+    const [x0, x1, lip] = [o.x - o.w / 2, o.x + o.w / 2, i === 1 ? -8 : o.z + o.d / 2];
+    const below = beds[i + 1]?.h ?? 0;
+    strip(x0, x1, i ? beds[i - 1].z + beds[i - 1].d / 2 + (i === 2 ? 5.4 : 0.4) : o.z - o.d / 2, o.h + 0.1, lip + 0.4, o.h + 0.1);
+    strip(x0 + 0.3, x1 - 0.3, lip + 0.4, o.h + 0.1, lip + 0.75, below + 0.08);
+  });
+  // La poza, redonda.
+  const mid = pos.length / 3;
+  pos.push(-45.5, 0.05, 29.6);
+  uv.push(1, -run);
+  for (let i = 0; i <= 18; i++) {
+    const a = (i / 18) * Math.PI * 2;
+    const r = 4.3 + Math.sin(i * 2.3) * 0.35 * (i % 18 ? 1 : 0);
+    pos.push(-45.5 + Math.cos(a) * r, 0.05, 29.6 - Math.sin(a) * r * 0.85);
+    uv.push(1 + Math.cos(a) * 2, -run - Math.sin(a) * 1.4);
+    if (i) idx.push(mid, mid + i, mid + i + 1);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  const water = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.6, side: THREE.DoubleSide, depthWrite: false }));
+  water.name = 'quebrada';
+  water.receiveShadow = true;
+  water.onBeforeRender = () => { tex.offset.y = (performance.now() / 1900) % 1; };
+  return water;
+}
+
 /** Lo que se ve del santuario, los puestos y las cruces; los muros son obstáculos del barrio. */
 function makeHilltop(d: District): THREE.Group {
   const g = new THREE.Group();
@@ -334,6 +394,27 @@ function makeHilltop(d: District): THREE.Group {
     if (o.w > o.d) cloth.rotation.x = 0.1 + (i % 3) * 0.05;
     else cloth.rotation.z = -0.12;
   });
+  // Carrilera: dos rieles y sus durmientes, que siguen la pendiente y el descanso.
+  const slope: Array<[number, number]> = [[34, 0.06], [22, 0.06], [8, 6.06], [0, 6.06], [-14, 12.06], [-26, 12.06]];
+  for (let i = 1; i < slope.length; i++) {
+    const [[z0, y0], [z1, y1]] = [slope[i - 1], slope[i]];
+    const long = Math.hypot(z1 - z0, y1 - y0);
+    const tilt = Math.atan2(y1 - y0, z0 - z1);
+    for (const x of [47.1, 48.7]) add(new THREE.BoxGeometry(0.09, 0.14, long).rotateX(tilt), poles, x, (y0 + y1) / 2 + 0.16, (z0 + z1) / 2);
+    for (let s = 0.5; s < long; s += 0.9) add(new THREE.BoxGeometry(2.3, 0.1, 0.24), wood, 47.9, y0 + ((y1 - y0) * s) / long + 0.06, z0 + ((z1 - z0) * s) / long);
+  }
+  // Lo que se quedó sobre los mesones del mercado: ruanas dobladas, sombreros y ollas de barro.
+  const goods = [0xa23b2c, 0xd8c39a, 0x2f5d50, 0xc98a2b, 0x5b3a6e].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.95 }));
+  d.obstacles.filter((o) => o.id.startsWith('mesa_art')).forEach((o, k) => {
+    const y = (o.y ?? 0) + o.h;
+    for (let i = 0; i < 5; i++) {
+      const [x, z, mat] = [o.x - 1.3 + i * 0.65, o.z + ((i * 7 + k) % 3) * 0.22 - 0.2, goods[(i + k) % 5]];
+      if ((i + k) % 3 === 0) add(new THREE.CylinderGeometry(0.16, 0.11, 0.3, 9), goods[0], x, y + 0.15, z);
+      else if ((i + k) % 3 === 1) { add(new THREE.CylinderGeometry(0.25, 0.25, 0.03, 12), goods[1], x, y + 0.02, z); add(new THREE.CylinderGeometry(0.11, 0.13, 0.14, 10), goods[1], x, y + 0.1, z); }
+      else for (let n = 0; n < 3; n++) add(new THREE.BoxGeometry(0.46, 0.08, 0.36), goods[(i + k + n) % 5], x, y + 0.04 + n * 0.08, z);
+    }
+  });
+  g.add(brook(d));
   for (const o of d.obstacles) if (o.id.startsWith('mon_cruz_')) cross(o.x, (o.y ?? 0) + o.h, o.z, 1.7, wood);
   return g;
 }
