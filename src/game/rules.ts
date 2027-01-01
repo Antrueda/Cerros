@@ -29,6 +29,8 @@ import type {
   ZoneRecipeId,
 } from './types';
 
+import { BOLIVAR_LINES } from './bolivar';
+
 export const RESOURCE_LABELS: Record<ResourceId, string> = {
   scrap: 'Chatarra',
   wood: 'Madera',
@@ -376,7 +378,7 @@ export const ZIPLINES: ZiplineDef[] = [
     endX: -14,
     endY: 12,
     endZ: -30,
-    cabin: { towers: [[17, 10.5], [-19, 13.9]], seconds: 13 },
+    cabin: { rope: 'monserrate', towers: [[17, 10.5], [-19, 13.9]], seconds: 13 },
   },
   {
     id: 'cable_baja',
@@ -388,8 +390,9 @@ export const ZIPLINES: ZiplineDef[] = [
     endX: -14,
     endY: 0,
     endZ: 39,
-    cabin: { towers: [[-19, 13.9], [17, 10.5]], seconds: 13 },
+    cabin: { rope: 'monserrate', towers: [[-19, 13.9], [17, 10.5]], seconds: 13 },
   },
+  ...BOLIVAR_LINES,
 ];
 
 /** Altura del cable sobre el piso en cada poste, y de la barra bajo el cable. */

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { ProceduralTexturePack } from './textures';
 import type { InteractiveDoorDef, ZiplineDef } from './types';
 import { groundAt, type District, type Passage } from './districts';
+import { makeBarrio } from './bolivarMesh';
 import { BAR_RADIUS } from './avatar';
 import { ridePoint, ZIP_CABLE } from './rules';
 import { beamMaterial } from './particles';
@@ -39,8 +40,8 @@ export interface BuiltWorld {
   doorVisuals: DoorRuntimeVisual[];
   electricVisuals: ElectricVisual[];
   tunnelLights: THREE.PointLight[];
-  /** Las dos cabinas del teleférico: cuando una sube, la otra baja. */
-  cabins: THREE.Group[];
+  /** Las dos cabinas de cada tramo de teleférico: cuando una sube, la otra baja. */
+  cabins: Record<string, THREE.Group[]>;
   /** Carrito de cada tirolesa. */
   trolleys: Record<string, THREE.Group>;
   lampGlow: ReturnType<typeof buildLampGlow>;
@@ -126,6 +127,15 @@ function makePassage(p: Passage): THREE.Group {
   const g = new THREE.Group();
   g.position.set(p.x, p.y ?? 0, p.z);
   g.rotation.y = p.yaw;
+  if (p.bus) {
+    // Por dentro, el frente del bus a oscuras; el letrero va afuera, sobre el techo, hacia el andén.
+    const dark = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 2.1), new THREE.MeshBasicMaterial({ color: 0x050706 }));
+    dark.position.set(0, 1.1, -0.05);
+    const glow = new THREE.PointLight(0x6fe0b0, 4, 6, 1.5);
+    glow.position.set(0, 1.8, 0.8);
+    g.add(dark, glow, makeSign(`A ${p.label.toUpperCase()}`, 2, '#1f5b45', 0, 1.75, 0, 0), makeSign(`A ${p.label.toUpperCase()}`, 3.2, '#1f5b45', 1.5, 2.9, 1.6, Math.PI / 2));
+    return g;
+  }
   const steel = new THREE.MeshStandardMaterial({ color: 0x39433f, roughness: 0.6, metalness: 0.4 });
   const box = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material = steel) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -1031,8 +1041,9 @@ export function buildBogotaWorld(textures: ProceduralTexturePack, district: Dist
   // 13. Distant Cerros Orientales & Torre Colpatria skyline behind the real walkable Monserrate
   const hillMat = new THREE.MeshStandardMaterial({ color: 0x2e3932, roughness: 0.96 });
   for (const [hx, hz, hr, hh] of district.look.peaks) {
-    const peak = new THREE.Mesh(new THREE.ConeGeometry(hr, hh, 7), hillMat);
-    peak.position.set(hx, hh * 0.4, hz);
+    // Los cerros del sur son lomas redondas; los orientales, picos.
+    const peak = new THREE.Mesh(district.look.hill ? new THREE.SphereGeometry(hr, 12, 5, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, (hh * 0.8) / hr, 1) : new THREE.ConeGeometry(hr, hh, 7), hillMat);
+    peak.position.set(hx, district.look.hill ? 0 : hh * 0.4, hz);
     peak.rotation.y = hx * 0.1;
     group.add(peak);
   }
@@ -1163,8 +1174,8 @@ export function buildBogotaWorld(textures: ProceduralTexturePack, district: Dist
   for (const s of district.look.signs) group.add(makeSign(s.text, s.w, s.color, s.x, s.y, s.z, s.yaw));
   for (const p of district.passages) group.add(makePassage(p));
   if (district.id === 'chapinero') group.add(makeBasilica());
-  const line = district.ziplines.find((z) => z.cabin);
-  const cabins = line ? makeCableCar(line, group) : [];
+  const cabins = Object.fromEntries(district.ziplines.filter((z) => z.cabin && z.endY > z.startY).map((z) => [z.cabin!.rope, makeCableCar(z, group)]));
+  if (district.id === 'bolivar') group.add(makeBarrio(district));
   if (district.id === 'monserrate') group.add(makeHilltop(district));
 
   const dispose = () => {

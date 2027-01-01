@@ -341,7 +341,7 @@ export interface HudSnapshot {
   cameraHint: string;
 }
 
-export type DistrictId = 'centro' | 'chapinero' | 'monserrate';
+export type DistrictId = 'centro' | 'chapinero' | 'monserrate' | 'bolivar';
 
 export interface StoryNoteDef {
   /** Sin barrio: el centro. */
@@ -368,7 +368,14 @@ export interface ZiplineDef {
   endY: number;
   endZ: number;
   /** Cabina de teleférico: por dónde la sostienen las torres, como [z, altura del piso]. */
-  cabin?: { towers: Array<[number, number]>; seconds: number };
+  cabin?: {
+    /** Par de cabinas que comparten la subida y la bajada. */
+    rope: string;
+    towers: Array<[number, number]>;
+    seconds: number;
+    /** Puntos de la misión del barrio que hay que activar para que se mueva. */
+    needs?: number[];
+  };
 }
 
 export interface DynamicEventState {
@@ -432,6 +439,8 @@ export interface BoxObstacle {
     | 'pillar';
   vaultable?: boolean;
   climbable?: boolean;
+  /** Piso en el que se asienta algo macizo desde cero: de ahí para abajo queda dentro de la ladera y no se dibuja. */
+  foot?: number;
   color?: string;
   /** Modelo que lo dibuja, hacia dónde mira en cuartos de vuelta y su pintura (sin color, taxi). */
   car?: { model: CarModel; turn: number; color?: string };

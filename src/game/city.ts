@@ -231,16 +231,17 @@ function facade(b: Batch, ob: { x: number; z: number; w: number; d: number; h: n
   for (let c = 0; c < cols; c++) put(cornice, c, 1, floors * 3);
 }
 
-function building(b: Batch, ob: { x: number; z: number; w: number; d: number; h: number; color?: string }, style: Style, faces: number[], door: number, rnd: () => number) {
+function building(b: Batch, ob: { x: number; z: number; w: number; d: number; h: number; y?: number; color?: string }, style: Style, faces: number[], door: number, rnd: () => number) {
   const tint = paint(ob.color);
+  const y0 = ob.y ?? 0;
   const lamps = seeded(Math.round(ob.x * 71 + ob.z * 131 + ob.h * 7) + 9000);
   // Relleno oscuro detrás de las ventanas y azotea hundida tras la cornisa.
-  b.box('concreto', ob.x, (ob.h - 0.5) / 2, ob.z, ob.w - 0.5, ob.h - 0.5, ob.d - 0.5, new THREE.Color(0.35, 0.34, 0.33));
+  b.box('concreto', ob.x, y0 + (ob.h - 0.5) / 2, ob.z, ob.w - 0.5, ob.h - 0.5, ob.d - 0.5, new THREE.Color(0.35, 0.34, 0.33));
   // En el borde del mapa, los costados y la espalda son muro liso.
   if (faces.length === 1) {
     // Medio metro atrás de la fachada, para no tapar los vidrios.
     const { nx, nz } = FACES[faces[0]];
-    b.box('ladrillo', ob.x - nx * 0.25, ob.h / 2 - 0.2, ob.z - nz * 0.25, ob.w - 0.02 - Math.abs(nx) * 0.5, ob.h - 0.4, ob.d - 0.02 - Math.abs(nz) * 0.5, tint, 2);
+    b.box('ladrillo', ob.x - nx * 0.25, y0 + ob.h / 2 - 0.2, ob.z - nz * 0.25, ob.w - 0.02 - Math.abs(nx) * 0.5, ob.h - 0.4, ob.d - 0.02 - Math.abs(nz) * 0.5, tint, 2);
   }
   for (const i of faces) facade(b, ob, FACES[i], { style, tint, windows: true, door: i === door, rnd, lamps });
 }
@@ -274,6 +275,27 @@ function walls(b: Batch, ob: BoxObstacle) {
     if (terrace) b.box('laja', ob.x, ob.h - 0.14, ob.z + ob.d / 2 - 0.05, ob.w, 0.32, 0.6, WHITE, 3);
     return;
   }
+  if (ob.id.startsWith('ladera_')) {
+    // El corte de cada calle: muro de contención de piedra, viga de concreto arriba y placa encima.
+    b.box('muro', ob.x, ob.h / 2 - 0.15, ob.z, ob.w, ob.h - 0.3, ob.d, new THREE.Color(0.95, 0.88, 0.78), 2.6);
+    b.box('concreto', ob.x, ob.h - 0.15, ob.z, ob.w + 0.1, 0.3, ob.d + 0.1, ob.id === 'ladera_ladrillera' ? CLAY : PAVING, 5);
+    return;
+  }
+  if (ob.id.startsWith('lote_')) return hillHouse(b, ob);
+  if (ob.id.startsWith('tanque_')) {
+    b.shape(new THREE.CylinderGeometry(0.5, 0.56, ob.h - 0.16, 12), place(ob.x, y + ob.h / 2 - 0.08, ob.z, 0), TANK);
+    b.shape(new THREE.CylinderGeometry(0.2, 0.52, 0.16, 12), place(ob.x, y + ob.h - 0.08, ob.z, 0), TANK);
+    return;
+  }
+  if (ob.id.startsWith('ladrillos_')) return b.box('ladrillo', ob.x, y + ob.h / 2, ob.z, ob.w, ob.h, ob.d, paint('#b0552f', 0.5), 1.3);
+  if (ob.id === 'chimenea') {
+    b.box('ladrillo', ob.x, y + 1.2, ob.z, ob.w, 2.4, ob.d, paint('#a04a2c', 0.5), 2);
+    b.shape(new THREE.CylinderGeometry(0.85, 1.4, ob.h - 2.4, 14), place(ob.x, y + 2.4 + (ob.h - 2.4) / 2, ob.z, 0), paint('#a04a2c', 0.5), 'ladrillo');
+    b.shape(new THREE.CylinderGeometry(1.02, 1.02, 0.5, 14), place(ob.x, y + ob.h - 0.4, ob.z, 0), paint('#70463a', 0.6), 'ladrillo');
+    return;
+  }
+  if (ob.id === 'cab_caida') return;
+  if (ob.id.startsWith('cab_')) return b.box('liso', ob.x, y + ob.h / 2, ob.z, ob.w, ob.h, ob.d, RED);
   if (ob.id.startsWith('grada_')) {
     b.box('muro', ob.x, y + ob.h / 2 - 0.08, ob.z, ob.w, ob.h - 0.16, ob.d, WHITE, 2.6);
     b.box('laja', ob.x, y + ob.h - 0.08, ob.z + 0.04, ob.w + 0.1, 0.16, ob.d + 0.08, WHITE, 3);
@@ -328,7 +350,7 @@ function walls(b: Batch, ob: BoxObstacle) {
     return;
   }
   if (ob.id.startsWith('tabla_')) return b.box('liso', ob.x, y + ob.h / 2, ob.z, ob.w, ob.h, ob.d, PLANK);
-  if (ob.id === 'est_techo') return b.box('liso', ob.x, y + ob.h / 2, ob.z, ob.w, ob.h, ob.d, RED);
+  if (ob.id.startsWith('est_techo')) return b.box('liso', ob.x, y + ob.h / 2, ob.z, ob.w, ob.h, ob.d, RED);
   if (ob.id.startsWith('toldo_')) {
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box('liso', ob.x + sx * (ob.w / 2 - 0.4), y / 2, ob.z + sz * (ob.d / 2 - 0.4), 0.07, y, 0.07, GLASS);
     b.box('liso', ob.x, y + ob.h / 2, ob.z, ob.w, ob.h, ob.d, new THREE.Color(ob.color));
@@ -395,7 +417,7 @@ function walls(b: Batch, ob: BoxObstacle) {
 
 /** Lejos de obstáculos, interiores y agua. */
 function freeSpot(d: District, x: number, z: number, margin: number) {
-  for (const ob of d.obstacles) if (Math.abs(x - ob.x) < ob.w / 2 + margin && Math.abs(z - ob.z) < ob.d / 2 + margin) return false;
+  for (const ob of d.obstacles) if (!ob.id.startsWith('ladera_') && Math.abs(x - ob.x) < ob.w / 2 + margin && Math.abs(z - ob.z) < ob.d / 2 + margin) return false;
   for (const f of d.interiors) if (Math.abs(x - f.x) < f.w / 2 + 0.6 && Math.abs(z - f.z) < f.d / 2 + 0.6) return false;
   const p = d.water;
   return !(p && x > p.minX && x < p.maxX && z > p.minZ && z < p.maxZ);
@@ -403,10 +425,10 @@ function freeSpot(d: District, x: number, z: number, margin: number) {
 
 function plants(b: Batch, district: District, rnd: () => number) {
   if (district.look.pines) hillside(b, district, rnd);
-  else for (const [i, [x, z, s]] of district.look.trees.entries()) b.add(i % 2 ? 'CommonTree_3' : 'CommonTree_5', place(x, 0, z, rnd() * 6.28, s * 0.95, s * (i % 2 ? 0.8 : 1), s * 0.95), OLIVE, 'hojas');
+  else for (const [i, [x, z, s]] of district.look.trees.entries()) b.add(i % 2 ? 'CommonTree_3' : 'CommonTree_5', place(x, district.look.hill ? groundAt(district, x, z) : 0, z, rnd() * 6.28, s * 0.95, s * (i % 2 ? 0.8 : 1), s * 0.95), OLIVE, 'hojas');
   // La maleza crece donde nadie pisa: al pie de muros, barreras y edificios.
   for (const ob of district.obstacles) {
-    if ((ob.y ?? 0) > 0 || STAIRS.test(ob.id) || /bus|taxi|workbench|wardrobe/.test(ob.kind) || /^(farm_counter|tall_bench|tun_pil|lib_shelf|pas_|bas_|cap_|cat_|est_|mesa_gal|gal_|chi_|tea_|apt_|mueble_)/.test(ob.id)) continue;
+    if (((ob.y ?? 0) > 0 && !district.look.hill) || STAIRS.test(ob.id) || /bus|taxi|workbench|wardrobe/.test(ob.kind) || /^(farm_counter|tall_bench|tun_pil|lib_shelf|pas_|bas_|cap_|cat_|est_|mesa_gal|gal_|chi_|tea_|apt_|mueble_|ladera_|tabla_|tanque_|cab_|torre_)/.test(ob.id)) continue;
     const per = 2 * (ob.w + ob.d);
     const count = Math.min(14, Math.round(per * 0.32));
     for (let i = 0; i < count; i++) {
@@ -416,14 +438,15 @@ function plants(b: Batch, district: District, rnd: () => number) {
       const x = ob.x + side.nx * (ob.w / 2 + off) + (side.nx ? 0 : along * ob.w);
       const z = ob.z + side.nz * (ob.d / 2 + off) + (side.nz ? 0 : along * ob.d);
       if (!freeSpot(district, x, z, 0.02) || Math.hypot(x, z - 10.6) < 3 || district.passages.some((p) => Math.hypot(x - p.x, z - p.z) < 2.4)) continue;
+      const y = district.look.hill ? groundAt(district, x, z) : 0;
       const k = rnd();
       const s = 0.7 + rnd() * 0.6;
       // En el patio del refugio alguien arranca las matas grandes.
       if (district.id === 'centro' && k >= 0.72 && Math.abs(x) < 10.8 && z > 12.8 && z < 31.4) continue;
-      if (k < 0.72) b.add('Grass_Common_Tall', place(x, 0, z, rnd() * 6.28, s * 0.6, s * 0.27, s * 0.6), DRY, 'pasto');
-      else if (k < 0.86) b.add('Fern_1', place(x, 0, z, rnd() * 6.28, s * 0.13, s * 0.22, s * 0.13), OLIVE, 'planta');
-      else if (k < 0.94) b.add('Plant_1_Big', place(x, 0, z, rnd() * 6.28, s * 0.25, s * 0.25, s * 0.25), OLIVE, 'planta');
-      else if (freeSpot(district, x, z, 0.35)) b.add('Bush_Common', place(x, 0, z, rnd() * 6.28, s * 0.7, s * 0.7, s * 0.7), OLIVE, 'hojas');
+      if (k < 0.72) b.add('Grass_Common_Tall', place(x, y, z, rnd() * 6.28, s * 0.6, s * 0.27, s * 0.6), DRY, 'pasto');
+      else if (k < 0.86) b.add('Fern_1', place(x, y, z, rnd() * 6.28, s * 0.13, s * 0.22, s * 0.13), OLIVE, 'planta');
+      else if (k < 0.94) b.add('Plant_1_Big', place(x, y, z, rnd() * 6.28, s * 0.25, s * 0.25, s * 0.25), OLIVE, 'planta');
+      else if (freeSpot(district, x, z, 0.35)) b.add('Bush_Common', place(x, y, z, rnd() * 6.28, s * 0.7, s * 0.7, s * 0.7), OLIVE, 'hojas');
     }
   }
 }
@@ -479,6 +502,47 @@ function plaster(b: Batch, ob: { x: number; z: number; w: number; d: number; h: 
   roof.computeVertexNormals();
   b.shape(roof, place(ob.x, ob.h + 0.75, ob.z, 0), TILE);
 }
+
+/** Casa de ladera: bloque a la vista o pañete de color, columnas y placa de concreto, y varillas esperando el otro piso. */
+function hillHouse(b: Batch, ob: BoxObstacle) {
+  const y = ob.y ?? 0;
+  const rnd = seeded(Math.round(ob.x * 71 + ob.z * 131) + 311);
+  const [lime, trim] = LIME[Math.floor(rnd() * LIME.length)];
+  const bare = rnd() < 0.55;
+  b.box(bare ? 'ladrillo' : 'cal', ob.x, y + ob.h / 2, ob.z, ob.w - 0.16, ob.h, ob.d - 0.16, bare ? paint(rnd() < 0.5 ? '#b0603a' : '#9c5434', 0.45) : lime, bare ? 2 : 9);
+  b.box('concreto', ob.x, y + ob.h - 0.12, ob.z, ob.w, 0.26, ob.d, PAVING, 3);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const [x, z] = [ob.x + sx * (ob.w / 2 - 0.14), ob.z + sz * (ob.d / 2 - 0.14)];
+    b.box('concreto', x, y + ob.h / 2, z, 0.28, ob.h, 0.28, PAVING, 3);
+    if (bare) for (const k of [-0.07, 0.07]) b.box('liso', x + k, y + ob.h + 0.28, z + k * sx, 0.025, 0.56, 0.025, RUST);
+  }
+  for (const { nx, nz, yaw } of FACES) {
+    const length = nx ? ob.d : ob.w;
+    const bays = Math.max(1, Math.round(length / 3));
+    const at = (mat: string, s: number, high: number, out: number, l: number, h: number, t: number, tint: THREE.Color) =>
+      b.box(mat, ob.x + nx * (ob.w / 2 - 0.08 + out) + Math.cos(yaw) * s, y + high, ob.z + nz * (ob.d / 2 - 0.08 + out) - Math.sin(yaw) * s, nx ? t : l, h, nx ? l : t, tint, 3);
+    for (let k = 0; k < bays; k++) {
+      const s = ((k + 0.5) / bays - 0.5) * length;
+      const lit = rnd() < 0.14;
+      if (lit) b.lamp(b.material('interior'));
+      if (nz > 0 && k === Math.floor(bays / 2)) {
+        at('liso', s, 1.08, 0.03, 1.1, 2.16, 0.08, trim);
+        at('liso', s, 1.08, 0.06, 0.06, 2.1, 0.06, GLASS);
+        // Teja de zinc sobre la puerta.
+        at('liso', s, 2.45, 0.42, 1.9, 0.06, 0.9, ZINC);
+      } else if (rnd() < 0.8) {
+        at('concreto', s, 1.7, 0.02, 1.3, 1.25, 0.08, PAVING);
+        at(lit ? 'interior_luz' : 'liso', s, 1.7, 0.05, 1.06, 1, 0.06, lit ? WHITE : GLASS);
+        for (const r of [-0.36, -0.12, 0.12, 0.36]) at('liso', s + r, 1.7, 0.1, 0.03, 1, 0.03, trim);
+      }
+    }
+  }
+}
+const PAVING = new THREE.Color(0.66, 0.64, 0.6);
+const CLAY = new THREE.Color(0.85, 0.52, 0.34);
+const RUST = new THREE.Color('#5a3322');
+const ZINC = new THREE.Color('#7f8484');
+const TANK = new THREE.Color('#23323c');
 
 /** Portada de la Catedral: puertas, rosetón, campanarios y cúpulas de las torres. */
 function cathedralFront(b: Batch, arch: BoxObstacle) {
@@ -667,9 +731,10 @@ function contactShadows(d: District): THREE.Mesh {
   const col: number[] = [];
   const idx: number[] = [];
   for (const ob of d.obstacles) {
-    if ((ob.y ?? 0) > 0.1 || STAIRS.test(ob.id) || /^azo_|^cerro/.test(ob.id)) continue;
-    const y = groundAt(d, ob.x, ob.z) + 0.034;
-    const reach = Math.min(1.1, 0.35 + ob.h * 0.14);
+    const base0 = d.look.hill ? (ob.foot ?? ob.y ?? 0) : 0;
+    if ((ob.y ?? 0) > base0 + 0.1 || (base0 && ob.foot === undefined && Math.abs(base0 - groundAt(d, ob.x, ob.z)) > 0.1) || STAIRS.test(ob.id) || /^azo_|^cerro|^ladera/.test(ob.id)) continue;
+    const y = (d.look.hill ? base0 : groundAt(d, ob.x, ob.z)) + 0.034;
+    const reach = Math.min(1.1, 0.35 + (ob.h - (ob.foot ?? 0)) * 0.14);
     const [w, l] = [ob.w / 2 - 0.05, ob.d / 2 - 0.05];
     const base = pos.length / 3;
     for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
@@ -722,7 +787,9 @@ export async function loadCity(district: District, maxAnisotropy: number): Promi
   const b = new Batch(pieces, stones);
   // Cara que mira al mapa: en el borde es la única que se ve.
   const inner = (x: number, z: number) => (Math.abs(x) > Math.abs(z) ? (x < 0 ? 1 : 3) : z > 0 ? 2 : 0);
-  for (const ob of district.obstacles) {
+  for (const whole of district.obstacles) {
+    // Lo que se asienta en la ladera solo se dibuja de su piso para arriba.
+    const ob = whole.foot === undefined ? whole : { ...whole, y: whole.foot, h: whole.h - whole.foot };
     const edge = ob.id.startsWith('lin_');
     if (district.look.styles[ob.id] === 'candelaria') plaster(b, ob, edge ? [EDGE[ob.id[4]]] : [0, 1, 2, 3]);
     else if (ob.kind === 'building') building(b, ob, district.look.styles[ob.id] ?? 'colonial', edge ? [EDGE[ob.id[4]]] : [0, 1, 2, 3], edge ? EDGE[ob.id[4]] : ob.id === 'ref_house' ? 2 : ob.x < 0 ? 1 : 3, rnd);
@@ -735,7 +802,7 @@ export async function loadCity(district: District, maxAnisotropy: number): Promi
   }
   street(b, district.look, rnd);
   if (district.id === 'centro') b.box('espiga', 0, 0.02, 22, 21.6, 0.04, 18.6, new THREE.Color(0.6, 0.62, 0.6), 2.4);
-  for (const [x, z, w, d, stone] of district.look.paved ?? []) b.box(stone, x, (district.look.pines ? groundAt(district, x, z) : 0) + 0.02, z, w, 0.04, d, WHITE, stone === 'laja' ? 3.4 : stone === 'losa' ? 3 : 2.6);
+  for (const [x, z, w, d, stone] of district.look.paved ?? []) b.box(stone, x, (district.look.pines || district.look.hill ? groundAt(district, x, z) : 0) + 0.02, z, w, 0.04, d, WHITE, stone === 'laja' ? 3.4 : stone === 'losa' ? 3 : 2.6);
   plants(b, district, rnd);
 
   const group = new THREE.Group();

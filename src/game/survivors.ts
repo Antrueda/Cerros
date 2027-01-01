@@ -155,8 +155,21 @@ export const MISSIONS: Record<DistrictId, DistrictMission> = {
     done: 'Tres fuegos en el cerro: toda Bogotá sabe ahora que aquí hay gente.',
     reward: { arrows: 12, wood: 8, shotgunAmmo: 6 },
   },
+  bolivar: {
+    title: 'Que el cable vuelva a volar', verb: 'Prender el motor del cable', kind: 'caja',
+    points: [
+      { x: -11.4, z: 83.6, foes: [['errante', -30, 74], ['errante', -2, 74]] },
+      { x: -11.4, y: 7, z: 20, foes: [['errante', -2, 29], ['chasqueador', 12, 29], ['errante', -28, 29]] },
+      { x: -11.4, y: 17.5, z: -73.6, foes: [['errante', -4, -64], ['errante', -30, -62], ['chasqueador', 2, -72]] },
+    ],
+    done: 'El cable vuela otra vez, del Tunal al Mirador. Desde el centro se ven moverse las cabinas.',
+    reward: { scrap: 10, pistolAmmo: 16, gunpowder: 5 },
+  },
 };
 export const pointId = (d: DistrictId, i: number) => `pun_${d}_${i}`;
+
+/** El tramo del cable que ya tiene prendidos los motores que necesita. */
+export const cableRuns = (d: DistrictId, needs: readonly number[] | undefined, done: ReadonlySet<string>) => (needs ?? []).every((i) => done.has(pointId(d, i)));
 
 /** Lo que cada nota deja ver: el alijo sale en el radar cuando se lee. */
 export const CLUES: Record<string, string> = {

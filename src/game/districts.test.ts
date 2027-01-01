@@ -3,7 +3,7 @@ import test from 'node:test';
 import { DISTRICTS, groundAt } from './districts';
 import { NavGrid } from './nav';
 import { STAIRS } from './stairs';
-import { MISSIONS, missionObstacles, SURVIVORS } from './survivors';
+import { cableRuns, MISSIONS, missionObstacles, pointId, SURVIVORS } from './survivors';
 import { floorUnder, resolveCircleAABB, ridePoint, roofObstacle, zipBar, zipSpan } from './rules';
 
 const all = Object.values(DISTRICTS);
@@ -49,7 +49,9 @@ for (const d of all) test(`todo lo que hay en ${d.name} se alcanza a pie desde l
   // A estos se llega trepando o por un puente, que el mapa de los enemigos no conoce; el banco es un mueble.
   const climb = new Set(['ropa_gorra', 'ropa_chaleco', 'note_azoteas', ...(d.id === 'centro' ? ['banco0'] : []),
     // Pisos altos: el mapa solo guarda el de abajo. Se prueban subiendo las escaleras, más adelante.
-    'gal_arriba', 'gal_arriba_2', 'apt_2', 'apt_3', 'apt_azotea', 'note_edificio', 'zip_edificio_parque sale']);
+    'gal_arriba', 'gal_arriba_2', 'apt_2', 'apt_3', 'apt_azotea', 'note_edificio', 'zip_edificio_parque sale',
+    // Los techos y la terraza del museo, en Ciudad Bolívar.
+    'cbo_techo_manitas', 'cbo_techo_paraiso', 'cbo_terraza']);
   for (const [name, x, z, y] of spots) {
     if (climb.has(name)) continue;
     if (field[NavGrid.cell(x, z)] >= 0x3fffffff) bad.push(`${name} no se alcanza`);
@@ -75,9 +77,8 @@ test('los hallazgos no se confunden entre barrios', () => {
 });
 
 test('las cabinas pasan por encima del cerro y se cruzan a la misma altura', () => {
-  const d = DISTRICTS.monserrate;
-  const [up, down] = d.ziplines.filter((z) => z.cabin);
-  for (let i = 0; i <= 100; i++) {
+  for (const d of all) for (const up of d.ziplines.filter((z) => z.cabin && z.endY > z.startY)) for (let i = 0; i <= 100; i++) {
+    const down = d.ziplines.find((z) => z.cabin?.rope === up.cabin!.rope && z !== up)!;
     const p = ridePoint(up, i / 100);
     assert.ok(p.y >= groundAt(d, p.x - 2.2, p.z) - 0.01 && p.y >= groundAt(d, p.x + 2.2, p.z) - 0.01, `choca en z ${p.z}`);
     const q = ridePoint(down, 1 - i / 100);
@@ -142,14 +143,43 @@ test('se sube a cada piso alto con las colisiones del juego', () => {
   walk('por el puente', [...gal, [-56, 9.8], [-61.6, 11.6]], 3.2);
 });
 
+test('en Ciudad Bolívar se llega por los techos a la calle de arriba y por la escalera a la terraza', () => {
+  const d = DISTRICTS.bolivar;
+  const obstacles = [...d.obstacles, ...d.interiors.flatMap((f) => roofObstacle(f) ?? [])];
+  const walk = (name: string, path: Array<[number, number]>, from: number, end: number) => {
+    let [x, z] = path[0];
+    let y = from;
+    for (const [tx, tz] of path.slice(1)) for (let n = 0; Math.hypot(tx - x, tz - z) > 0.15; n++) {
+      assert.ok(n < 900, `${name}: atascado en ${x.toFixed(1)},${z.toFixed(1)} a ${y.toFixed(1)} m camino a ${tx},${tz}`);
+      const k = Math.min(1, 0.05 / Math.hypot(tx - x, tz - z));
+      const r = resolveCircleAABB(x + (tx - x) * k, z + (tz - z) * k, y, 0.45, obstacles);
+      x = r.x; z = r.z; y = r.floorY;
+    }
+    assert.ok(Math.abs(y - end) < 0.05, `${name}: terminó a ${y} m`);
+  };
+  // De cada azotea, por su tabla, a la hilera pegada al corte y de ahí a la calle siguiente.
+  for (const [x, z, y] of [[-47.4, 34, 3.5], [-30, 34, 3.5], [-47.4, 4, 7], [-30, -26, 10.5], [-47.4, -56, 14], [-38.4, -56, 14]]) walk(`tabla ${x},${z}`, [[x, z + 16], [x, z + 4], [x, z - 2]], y + 3.5, y + 3.5);
+  walk('terraza del museo', [[44, -82], [33, -82], [12, -86]], 17.5, 21.7);
+  walk('plataforma del mirador', [[33.6, -65], [47, -65], [47, -60]], 17.5, 21);
+});
+
+test('el cable de Ciudad Bolívar arranca por tramos, al prender sus motores', () => {
+  const line = (id: string) => DISTRICTS.bolivar.ziplines.find((z) => z.id === id)!.cabin!.needs;
+  const on = (...i: number[]) => new Set(i.map((k) => pointId('bolivar', k)));
+  assert.ok(!cableRuns('bolivar', line('cable_bajo_sube'), on(0)) && cableRuns('bolivar', line('cable_bajo_sube'), on(0, 1)));
+  assert.ok(!cableRuns('bolivar', line('cable_alto_baja'), on(0, 1)) && cableRuns('bolivar', line('cable_alto_baja'), on(0, 1, 2)));
+  assert.ok(DISTRICTS.monserrate.ziplines.filter((z) => z.cabin).every((z) => cableRuns('monserrate', z.cabin!.needs, on())));
+});
+
 test('las escaleras tienen escalones de tamaño real', () => {
   for (const d of all) {
+    const solid = [...d.obstacles, ...d.interiors.flatMap((f) => roofObstacle(f) ?? [])];
     const steps = d.obstacles.filter((o) => STAIRS.test(o.id));
     assert.ok(steps.length > 10);
     for (const s of steps) {
       const alongX = s.w < s.d;
       const run = Math.min(s.w, s.d);
-      const next = [-1, 1].map((k) => floorUnder(s.x + (alongX ? k * run : 0), s.z + (alongX ? 0 : k * run), s.h + 1, d.obstacles) - s.h).sort((a, b) => a - b);
+      const next = [-1, 1].map((k) => floorUnder(s.x + (alongX ? k * run : 0), s.z + (alongX ? 0 : k * run), s.h + 1, solid) - s.h).sort((a, b) => a - b);
       assert.ok(next[0] > -0.21 && next[1] > 0.1 && next[1] < 0.21, `${s.id}: ${next}`);
     }
   }

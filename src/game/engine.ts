@@ -135,7 +135,7 @@ import { Blood } from './blood';
 import { pickFall, type Fall } from './falls';
 import { DODGES, FINISHERS, finisherSecs, isBlade, pickDodge, pickShamble, PUNCHES, swingContact, swingPose, SWINGS, type DodgeKind, type Finisher, type Shamble, type Swing } from './combat';
 import { People } from './people';
-import { cacheKnown, CLUES, cornerObstacles, goalsFor, helped, isProgress, MISSION_PH, missionObstacles, MISSIONS, nextGoal, payErrand, pointId, SURVIVORS, type PersonId, type Survivor } from './survivors';
+import { cableRuns, cacheKnown, CLUES, cornerObstacles, goalsFor, helped, isProgress, MISSION_PH, missionObstacles, MISSIONS, nextGoal, payErrand, pointId, SURVIVORS, type PersonId, type Survivor } from './survivors';
 import { wetGround, type WetGround } from './wetGround';
 import { AutoQuality, JUDGE_EVERY, liveQuality, QUALITY, QUALITY_LEVELS, type QualityChoice, type QualityLevel } from './quality';
 import { BUS } from './traffic';
@@ -647,8 +647,8 @@ export class CerrosGameEngine {
   private zip = { grab: 0, dur: 1, s: 0, v: 0, swing: 0, swingV: 0, from: { x: 0, y: 0, z: 0, yaw: 0 } };
   /** Metros a los que está cada carrito; suelto vuelve solo al inicio. */
   private trolleyAt: Record<string, number> = {};
-  /** Cuál de las dos cabinas está arriba. */
-  private cabinUp = 1;
+  /** Cuál de las dos cabinas está arriba, en cada tramo de cable. */
+  private cabinUp: Record<string, number> = {};
   private foundNotes: string[] = [];
   private noteMeshes: Map<string, THREE.Group> = new Map();
   private dynamicEvent: DynamicEventState | null = null;
@@ -991,7 +991,7 @@ export class CerrosGameEngine {
     const w = this.world;
     const moving: THREE.Object3D[] = [
       w.gateMesh, w.turretGroup, w.floodlightBeam, w.lampGlow.group,
-      ...w.sporeGroups, ...w.foliageSwayers, ...w.cabins, ...Object.values(w.trolleys), ...w.doorVisuals.map((d) => d.pivot),
+      ...w.sporeGroups, ...w.foliageSwayers, ...Object.values(w.cabins).flat(), ...Object.values(w.trolleys), ...w.doorVisuals.map((d) => d.pivot),
     ];
     this.floorMeshes = [];
     w.group.traverse((o) => { if ((o as THREE.Mesh).material === w.groundMat || /^(ciudad_(pasto|planta)|contacto)$/.test(o.name)) this.floorMeshes.push(o); });
@@ -1007,7 +1007,7 @@ export class CerrosGameEngine {
       this.scene.add(this.bonfires.group);
     }
     // Lo que se mueve entero también se junta, cada cosa por su lado.
-    const rigid = [...w.gateLeaves, ...w.cabins, ...Object.values(w.trolleys), ...w.sporeGroups, ...w.doorVisuals.map((d) => d.pivot)];
+    const rigid = [...w.gateLeaves, ...Object.values(w.cabins).flat(), ...Object.values(w.trolleys), ...w.sporeGroups, ...w.doorVisuals.map((d) => d.pivot)];
     const still = rigid.map((o) => mergeStatic(o, []));
     const streets = mergeStatic(w.group, moving);
     void streets.thin();
@@ -1165,7 +1165,7 @@ export class CerrosGameEngine {
     this.dropAct();
     this.bandageUntil = 0;
     this.activeZipline = null;
-    this.cabinUp = 1;
+    this.cabinUp = {};
 
     this.unsettle();
     this.refuge?.dispose();
@@ -1270,7 +1270,7 @@ export class CerrosGameEngine {
       await dressed;
       if (!this.disposed && world === this.world) {
         this.benchGoal = null;
-        this.setAllyCallout(this.allyAway ? 'Yo cuido el refugio. Si me necesitas, llámame.' : this.allyMode === 'guard' ? 'Todo tranquilo por aquí.' : p.to === 'centro' ? 'De vuelta en casa.' : p.to === 'monserrate' ? 'El teleférico hace ruido. Las gradas, no.' : 'Aquí nadie nos conoce. Despacio.');
+        this.setAllyCallout(this.allyAway ? 'Yo cuido el refugio. Si me necesitas, llámame.' : this.allyMode === 'guard' ? 'Todo tranquilo por aquí.' : p.to === 'centro' ? 'De vuelta en casa.' : p.to === 'monserrate' ? 'El teleférico hace ruido. Las gradas, no.' : p.to === 'bolivar' ? 'El cable está apagado. Toca subir a pie, o por los techos.' : 'Aquí nadie nos conoce. Despacio.');
         this.showBanner(target.name === 'Centro' ? 'Centro · El refugio queda al oriente del túnel' : `${target.name} · Aquí no llega la horda: explora con calma`);
         this.saveGameState();
       }
@@ -3194,6 +3194,10 @@ export class CerrosGameEngine {
     // Zipline interaction
     for (const zDef of this.district.ziplines) {
       if (Math.hypot(this.px - zDef.startX, this.pz - zDef.startZ) < 2.6 && Math.abs(this.py - zDef.startY) < 1.8) {
+        if (zDef.cabin && !this.runs(zDef)) {
+          this.showBanner('Sin corriente: hay que prender los motores del cable');
+          return;
+        }
         if (zDef.cabin && this.mateRide) {
           this.showBanner('Espera a que llegue la cabina');
           return;
@@ -4051,25 +4055,39 @@ export class CerrosGameEngine {
       this.gatherCrowd(line);
       this.setAllyCallout('Nos están oyendo subir. Alista el arma.');
     }
-    this.showBanner(up ? 'El teleférico chilla: los infectados de la cima ya te oyeron' : 'Bajando en el teleférico');
+    this.showBanner(up ? 'El cable chilla: los infectados de arriba ya te oyeron' : 'Bajando por el cable');
+  }
+
+  private runs(line: ZiplineDef) {
+    return cableRuns(this.district.id, line.cabin?.needs, this.collected);
+  }
+
+  private upOf(line: ZiplineDef) {
+    return this.cabinUp[line.cabin!.rope] ?? 1;
+  }
+
+  /** Los que acuden a la estación adonde llega esa línea. */
+  private crowdAt(line: ZiplineDef) {
+    return (this.district.crowd ?? []).filter(([, x, z]) => Math.hypot(x - line.endX, z - line.endZ) < 26);
   }
 
   private gatherCrowd(line: ZiplineDef) {
     if (this.guest) return;
     const near = this.enemies.filter((e) => e.state !== 'dead' && Math.hypot(e.x - line.endX, e.z - line.endZ) < 26 && e.y > line.endY - 1).length;
     // shortcut: tope de siete arriba, para que ir y volver no llene la cima
-    for (const [type, x, z] of (this.district.crowd ?? []).slice(0, Math.max(0, 7 - near))) this.spawnEnemy(type, x, z, false);
+    for (const [type, x, z] of this.crowdAt(line).slice(0, Math.max(0, 7 - near))) this.spawnEnemy(type, x, z, false);
   }
 
   /** Mueve las dos cabinas, una va y la otra viene, y devuelve dónde queda la ocupada. */
   private moveCabins(line: ZiplineDef, t: number) {
-    const mine = line.endY > line.startY ? 1 - this.cabinUp : this.cabinUp;
+    const mine = line.endY > line.startY ? 1 - this.upOf(line) : this.upOf(line);
+    const cabins = this.world.cabins[line.cabin!.rope];
     // Arranca y frena despacio.
     const at = ridePoint(line, THREE.MathUtils.smoothstep(t, 0, 1));
     const other = ridePoint(line, 1 - THREE.MathUtils.smoothstep(t, 0, 1));
     const side = (i: number) => (i ? CABLE_SIDE : -CABLE_SIDE);
-    this.world.cabins[mine].position.set(at.x + side(mine), at.y, at.z);
-    this.world.cabins[1 - mine].position.set(other.x + side(1 - mine), other.y, other.z);
+    cabins[mine].position.set(at.x + side(mine), at.y, at.z);
+    cabins[1 - mine].position.set(other.x + side(1 - mine), other.y, other.z);
     return { x: at.x + side(mine), y: at.y, z: at.z };
   }
 
@@ -4089,13 +4107,13 @@ export class CerrosGameEngine {
     this.playerRig.root.position.set(this.px, this.py, this.pz);
     if (Math.floor(before * 9) !== Math.floor(t * 9)) {
       gameAudio.cableCar();
-      const [spot] = this.district.crowd ?? [];
+      const [spot] = this.crowdAt(line);
       // Se juntan afuera de la estación, no encima de la cabina: al bajar hay un respiro.
       if (up && spot) this.alertByNoise(spot[1], spot[2], 12);
     }
     if (t < 1) return;
     this.activeZipline = null;
-    this.cabinUp = 1 - this.cabinUp;
+    this.cabinUp = { ...this.cabinUp, [line.cabin!.rope]: 1 - this.upOf(line) };
     this.px = line.endX;
     this.py = this.floorY = this.airPeakY = line.endY;
     this.pz = line.endZ;
@@ -4116,6 +4134,7 @@ export class CerrosGameEngine {
     if (way) return this.phase === 'horde' ? 'Paso cerrado mientras dure la horda' : `[E] Ir a ${way.label}`;
     for (const zDef of this.district.ziplines) {
       if (Math.hypot(this.px - zDef.startX, this.pz - zDef.startZ) < 2.6 && Math.abs(this.py - zDef.startY) < 1.8) {
+        if (zDef.cabin && !this.runs(zDef)) return 'TransMiCable sin corriente: prende los motores';
         return `[E] Usar ${zDef.label}`;
       }
     }
@@ -6444,16 +6463,15 @@ export class CerrosGameEngine {
     if (Math.abs(w.day - this.dayCycle) > 0.02) this.dayCycle = w.day;
     if (this.simTime >= this.shelterHold) this.applyShelter(w.shelter);
     this.allyNet = w.ally;
-    if (!this.activeZipline?.cabin && !this.mateRide && !this.together && w.cabinUp !== this.cabinUp) {
-      this.cabinUp = w.cabinUp ? 1 : 0;
+    if (!this.activeZipline?.cabin && !this.mateRide && !this.together && JSON.stringify(w.cabinUp) !== JSON.stringify(this.cabinUp)) {
+      this.cabinUp = w.cabinUp ?? {};
       this.seatCabins();
     }
   }
 
   /** Cada cabina en su estación. */
   private seatCabins() {
-    const line = this.district.ziplines.find((z) => z.cabin && z.endY > z.startY);
-    if (line) this.moveCabins(line, 0);
+    for (const line of this.district.ziplines) if (line.cabin && line.endY > line.startY) this.moveCabins(line, 0);
   }
 
   private applyShelter(next: ShelterState) {
@@ -6882,8 +6900,9 @@ export class CerrosGameEngine {
       this.mateRide = line.id;
       this.moveCabins(line, Math.min(1, ride.t));
     } else if (this.mateRide) {
+      const rode = this.district.ziplines.find((z) => z.id === this.mateRide);
       this.mateRide = null;
-      this.cabinUp = 1 - this.cabinUp;
+      if (rode) this.cabinUp = { ...this.cabinUp, [rode.cabin!.rope]: 1 - this.upOf(rode) };
       this.seatCabins();
     }
   }

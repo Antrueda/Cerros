@@ -35,7 +35,7 @@ const CAVE = -13;
 const westAt = (z: number) => WEST.find(([, a, b]) => z >= a && z < b)?.[0] ?? 0;
 
 /** Casa blanca de monte: muros con puertas y dintel. */
-function lodge(id: string, [x0, x1, z0, z1]: number[], y: number, h: number, doors: Array<['n' | 's' | 'e' | 'w', number, number]>): BoxObstacle[] {
+export function lodge(id: string, [x0, x1, z0, z1]: number[], y: number, h: number, doors: Array<['n' | 's' | 'e' | 'w', number, number]>): BoxObstacle[] {
   const T = 0.4;
   return (['n', 's', 'e', 'w'] as const).flatMap((side) => {
     const across = side === 'n' || side === 's';

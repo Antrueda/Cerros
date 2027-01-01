@@ -4,7 +4,7 @@ import { STORY_NOTES } from '../game/rules';
 import { MISSIONS, pointId, SURVIVORS } from '../game/survivors';
 import type { DistrictId } from '../game/types';
 
-const PLACE: Record<DistrictId, string> = { centro: 'Centro', chapinero: 'Chapinero', monserrate: 'Monserrate' };
+const PLACE: Record<DistrictId, string> = { centro: 'Centro', chapinero: 'Chapinero', monserrate: 'Monserrate', bolivar: 'Ciudad Bolívar' };
 
 interface JournalModalProps {
   foundNotes: string[];

@@ -14,6 +14,7 @@ import type {
 } from './types';
 import { CHAPINERO_GROWN, CHAPINERO_INTERIORS, CHAPINERO_LOOT, CHAPINERO_RESIDENTS, chapineroGrownZone } from './chapineroGrande';
 import { MON_FLARES, MON_GAPS, MON_GROWN, MON_INTERIORS, MON_LOOT, MON_NEW_TREES, MON_PAVED, MON_RESIDENTS, MON_WILD, cliff, monGrownZone } from './monserrateGrande';
+import { BOLIVAR_CROWD, BOLIVAR_INTERIORS, BOLIVAR_LOOT, BOLIVAR_OBSTACLES, BOLIVAR_RESIDENTS, bolivarZone } from './bolivar';
 import * as centro from './worldData';
 import { GROWN_DOORS, GROWN_FLARES, GROWN_INTERIORS, GROWN_LOOT, GROWN_OBSTACLES, GROWN_RESIDENTS, grownZone } from './centroGrande';
 
@@ -31,6 +32,8 @@ export interface Passage {
   yaw: number;
   /** Donde aparece quien llega por aquí, y hacia dónde queda mirando la cámara. */
   arrive: { x: number; z: number; camYaw: number };
+  /** El paso es la cabina de un bus: sin marco ni reja, solo la cortina oscura y el letrero. */
+  bus?: boolean;
 }
 
 /** Lo que solo se ve: no cambia por dónde se camina. */
@@ -44,6 +47,8 @@ export interface DistrictLook {
   pines?: boolean;
   /** Color del suelo cuando no es asfalto. */
   ground?: string;
+  /** Barrio en ladera: lo que se siembra y se pavimenta sigue la altura del suelo. */
+  hill?: boolean;
   /** Piso de piedra o ladrillo sobre el monte: x, z, ancho, fondo. */
   /** Franjas donde crece maleza: x0, x1, z0, z1. */
   wild?: Array<[number, number, number, number]>;
@@ -82,7 +87,7 @@ export interface District {
   /** Quiénes viven ahí antes de que llegue nadie. */
   residents: Array<[EnemyType, number, number]>;
   ambush: Array<[EnemyType, number, number]>;
-  /** Los que acuden a la cima cuando suena el teleférico; se juntan donde está el primero. */
+  /** Los que acuden cuando suena el teleférico; a cada estación, los que queden cerca. */
   crowd?: Array<[EnemyType, number, number]>;
   flares: Array<[number, number]>;
   /** Por dónde llega Mateo cuando se le llama, y por dónde se va. En el centro, su puesto junto al portón. */
@@ -117,7 +122,9 @@ const CENTRO: District = {
   notes: notesOf('centro'),
   ziplines: zipsOf('centro'),
   passages: [{ to: 'chapinero', label: 'Chapinero', x: -23.42, z: -13.4, yaw: EAST, arrive: { x: -21.6, z: -13.4, camYaw: -EAST } },
-    { to: 'monserrate', label: 'Monserrate', x: 0, z: -57.58, y: 6.4, yaw: 0, arrive: { x: 0, z: -54.6, camYaw: Math.PI } }],
+    { to: 'monserrate', label: 'Monserrate', x: 0, z: -57.58, y: 6.4, yaw: 0, arrive: { x: 0, z: -54.6, camYaw: Math.PI } },
+    // Por la puerta del articulado varado en la Estación San Victorino.
+    { to: 'bolivar', label: 'Ciudad Bolívar', x: -57.55, z: 4.8, y: 0.6, yaw: Math.PI, bus: true, arrive: { x: -57.95, z: 2.6, camYaw: 0 } }],
   residents: [['errante', -3.85, -7.4], ['errante', 7.2, -7.5], ['chasqueador', -19, -18.5], ['saqueador', 14, -21.4], ...GROWN_RESIDENTS],
   ambush: [['errante', 10, -8], ['chasqueador', -11, -12]],
   flares: [[2.5, -8], [-7.5, -8], [2.5, -17], [-7.5, -15], ...GROWN_FLARES],
@@ -565,7 +572,54 @@ const MONSERRATE: District = {
   },
 };
 
-export const DISTRICTS: Record<DistrictId, District> = { centro: CENTRO, chapinero: CHAPINERO, monserrate: MONSERRATE };
+const BOLIVAR: District = {
+  id: 'bolivar',
+  name: 'Ciudad Bolívar',
+  obstacles: [...BOLIVAR_OBSTACLES, table('cbo_mesa_portal', -4, 92), table('cbo_mesa_manitas', 26, 32.4, 7)],
+  doors: [],
+  interiors: BOLIVAR_INTERIORS,
+  electric: [],
+  toxic: [{ id: 'spore_horno', x: 78.6, z: -13, radius: 3 }],
+  loot: BOLIVAR_LOOT,
+  notes: notesOf('bolivar'),
+  ziplines: zipsOf('bolivar'),
+  passages: [{ to: 'centro', label: 'Centro · Refugio', x: 26, z: 97.95, yaw: Math.PI, arrive: { x: 26, z: 95, camYaw: 0 } }],
+  residents: BOLIVAR_RESIDENTS,
+  ambush: [['errante', 2, 58], ['chasqueador', -6, 30], ['errante', 14, -2]],
+  flares: [[20, 92], [26, 58], [20, 30], [14, -20], [30, -48], [0, -64], [76, 16]],
+  crowd: BOLIVAR_CROWD,
+  guard: { x: 29, z: 94.6 },
+  benches: [{ x: -4, z: 90.6 }, { x: 26, z: 31, y: 7 }],
+  tunnel: null,
+  water: null,
+  zoneAt: bolivarZone,
+  look: {
+    styles: {},
+    hill: true,
+    // La sabana que se ve desde el mirador, al norte y abajo.
+    backdrop: row(-84, 85, 14).map((x, i): DistrictLook['backdrop'][number] => [x + (i % 3) * 2, 118 + (i % 4) * 3, 10, 10, [10, 16, 13, 22, 10, 19, 13, 28, 16][i % 9], i % 3 ? 'comercial' : 'industrial', ['#6d4a3c', '#8a7d62', '#a8643e', '#70463a'][i % 4]]),
+    trees: [[-54, 86, 1.1], [3, 95, 1], [-56, 50, 0.9], [30, 60.4, 0.8], [56, 31, 0.9], [57, -2, 0.8], [3, -50, 0.8], [-54, -66, 1.1], [56, -66, 1.1], [-44, -90, 1.3], [2, -92, 1.1], [54, -90, 1.2], [70, 31.4, 1]],
+    paved: [
+      [0, 73, 118, 4, 'losa'], [-17, 91, 26, 9, 'losa'], [0, 58, 118, 5, 'losa'], [0, 29.4, 118, 5, 'losa'], [0, 0, 118, 5, 'losa'], [0, -31, 118, 5, 'losa'],
+      [0, -61, 82, 7, 'losa'], [-17, -65, 16, 7, 'espiga'], [21, -72, 34, 6, 'espiga'], [64, 18, 9, 6, 'losa'],
+    ],
+    fires: [[-27, 89], [20.6, 55], [-3, 27], [12, -15], [-20, -32], [-26, -64], [70, 14]],
+    lamps: [[-28, 74], [4, 84], [32, 86], [-26, 58], [14, 59], [27, 47], [-28, 28], [14, 15], [46, 24], [-26, 0], [30, 1], [-28, -31], [20, -33], [44, -30], [-30, -63], [6, -70], [36, -71], [70, 4]],
+    sidewalks: [], crosswalks: [], manholes: [[2, 73], [-46, 88]], drains: [], bollards: [], laneDashes: [],
+    peaks: [[-112, -40, 44, 46], [-60, -138, 56, 58], [20, -142, 60, 66], [112, -96, 50, 52], [-116, 40, 40, 30], [138, 10, 44, 38]],
+    signs: [
+      { x: -17, y: 4.2, z: 86.25, yaw: 0, w: 5.4, text: 'PORTAL TUNAL', color: '#9e2420' },
+      { x: -17, y: 12.7, z: 27.5, yaw: 0, w: 4.4, text: 'MANITAS', color: '#9e2420' },
+      { x: -17, y: 23.2, z: -67.9, yaw: 0, w: 6.4, text: 'MIRADOR DEL PARAÍSO', color: '#9e2420' },
+      { x: 0.6, y: 6.5, z: 55.06, yaw: 0, w: 2.4, text: 'LA ESQUINA', color: '#2f6b47' },
+      { x: 35, y: 10.2, z: 28.06, yaw: 0, w: 4, text: 'SUPERCADE', color: '#35506b' },
+      { x: 21, y: 21, z: -74.94, yaw: 0, w: 7.4, text: 'MUSEO DE LA CIUDAD AUTOCONSTRUIDA', color: '#8a5c16' },
+      { x: 83.7, y: 10.6, z: -9.94, yaw: 0, w: 4, text: 'LADRILLERA', color: '#7c2f28' },
+    ],
+  },
+};
+
+export const DISTRICTS: Record<DistrictId, District> = { centro: CENTRO, chapinero: CHAPINERO, monserrate: MONSERRATE, bolivar: BOLIVAR };
 
 /** Altura del suelo firme en un punto: la terraza más alta que lo cubre. */
 export function groundAt(d: District, x: number, z: number): number {

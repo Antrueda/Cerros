@@ -35,6 +35,7 @@ export function pickAmbience(d: DistrictId, x: number, z: number, y: number, roo
     if (z < -70 && x > -24 && x < 26) return 'mercado';
     return x < -28 || x > 40 ? 'bosque' : y > 5 ? 'cumbre' : 'plaza';
   }
+  if (d === 'bolivar') return x > 60 ? 'bosque' : z < -56 ? 'cumbre' : z > 34 && z < 62 && x < 24 ? 'mercado' : 'calle';
   if (d === 'centro') {
     if (x < -44 && z > 10 && z < 46) return 'mercado';
     if (x > -20 && x < 27 && z > 46) return 'plaza';

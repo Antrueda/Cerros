@@ -59,7 +59,7 @@ export interface Shared {
   shelter: ShelterState;
   radio: [index: number, progress: number, done: number];
   ally: { x: number; y: number; z: number; yaw: number; away: boolean; fixing: boolean; doing: string | null };
-  cabinUp: number;
+  cabinUp: Record<string, number>;
 }
 
 export type ThrowKind = 'molotov' | 'brick' | 'bottle' | 'smoke' | 'spore';
