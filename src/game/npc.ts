@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { clip, shell, type BodyMetrics, type Soup } from './bodyGeometry';
+import { clip, shell, type BodyMetrics, type Soup, type Traits } from './bodyGeometry';
 import type { CharacterProfile, EnemyType, Outfit } from './types';
 
 /** Aspecto fijo de un personaje que no maneja quien juega. */
@@ -12,6 +12,15 @@ export interface NpcLook {
   /** Color de la pañoleta que tapa nariz y boca. */
   mask?: string;
   pack?: boolean;
+  /** Rasgos propios sobre la forma de cara; 0 es lo normal y ±1, muy marcado. */
+  face?: Partial<Traits>;
+  /** 0..1: barba y marcas de la edad en la piel. */
+  beard?: number;
+  age?: number;
+  /** Dibujo de la camisa. */
+  pattern?: 'rayas' | 'cuadros';
+  /** Casco de obra, de este color. */
+  helmet?: string;
 }
 
 const OUTFIT: Outfit = {
@@ -37,7 +46,7 @@ export const MATEO = look(
   'mateo', 'm',
   { skinTone: '#ad744d', eyeColor: '#4e331f', hairStyle: 'corto_tactico', hairColor: '#181412', faceShape: 'cuadrada', heightCm: 174 },
   { top: 'manga_larga', topColor: '#365b63', outer: 'chaleco', outerColor: '#5c4630', legsColor: '#2f332e', hat: 'gorra', hatColor: '#6a5a34' },
-  { infected: false, pack: true },
+  { infected: false, pack: true, beard: 0.55, face: { nose: 0.5, brow: 0.3 } },
 );
 
 export const ENEMY_LOOKS: Record<EnemyType, NpcLook[]> = {
@@ -46,16 +55,23 @@ export const ENEMY_LOOKS: Record<EnemyType, NpcLook[]> = {
     look('errante_2', 'f', { hairStyle: 'largo_lacio', heightCm: 166, skinTone: '#7c7a66' }, { topColor: '#6b3a35', legs: 'bermuda', legsColor: '#4b4436', shoes: 'tenis' }),
     look('errante_3', 'm', { build: 'robusta', skinTone: '#666c55', faceShape: 'redonda' }, { outer: 'chaqueta', outerColor: '#2f3a38', topColor: '#8a7a62' }),
     look('errante_4', 'f', { hairStyle: 'recogido_alto', heightCm: 170, skinTone: '#69664f' }, { top: 'manga_larga', topColor: '#3f4d5c', legsColor: '#33302b' }),
+    look('errante_5', 'm', { build: 'delgada', skinTone: '#7d8068', faceShape: 'alargada', hairStyle: 'corto_tactico', hairColor: '#4a463f', heightCm: 170 }, { top: 'manga_larga', topColor: '#a39a80', legsColor: '#3a3a3c', outer: 'chaleco', outerColor: '#54482f' }, { face: { nose: 0.9, cheek: -0.8 }, pattern: 'cuadros' }),
+    look('errante_6', 'f', { build: 'robusta', skinTone: '#6a5b48', faceShape: 'redonda', hairStyle: 'rizado_volumen', hairColor: '#1c1512', heightCm: 162 }, { topColor: '#5a4256', legsColor: '#2f3038', shoes: 'tenis', shoesColor: '#8a8478' }, { face: { nose: 0.5, jaw: 0.5 } }),
+    look('errante_7', 'm', { build: 'atletica', skinTone: '#5d5846', faceShape: 'cuadrada', heightCm: 182 }, { topColor: '#8a6d28', legs: 'bermuda', legsColor: '#23282f', shoes: 'tenis', shoesColor: '#b9b4a6' }, { face: { brow: 0.8, nose: 0.6 }, pattern: 'rayas' }),
+    look('errante_8', 'm', { skinTone: '#777a61', faceShape: 'ovalada', heightCm: 172 }, { top: 'manga_larga', topColor: '#4a5864', legsColor: '#4a5864', outer: 'chaleco', outerColor: '#b5571f' }, { face: { long: 0.7, nose: 0.3 }, helmet: '#c9a22c' }),
   ],
   chasqueador: [
     look('chasqueador_1', 'm', { build: 'delgada', skinTone: '#5f5240' }, { topColor: '#4b382e', legsColor: '#38332c', shoes: 'tenis' }, { fungus: 'cara' }),
     look('chasqueador_2', 'f', { build: 'delgada', skinTone: '#5b5643', heightCm: 169 }, { top: 'manga_larga', topColor: '#4d4a40', legsColor: '#2d3138' }, { fungus: 'cara' }),
+    look('chasqueador_3', 'm', { build: 'media', skinTone: '#655a47', heightCm: 180 }, { top: 'manga_larga', topColor: '#6a6f62', outer: 'chaqueta', outerColor: '#2b2c30', legsColor: '#2a2a2a' }, { fungus: 'cara' }),
   ],
   bruto: [look('bruto', 'm', { build: 'robusta', skinTone: '#4d513f', faceShape: 'cuadrada', heightCm: 180 }, { topColor: '#2f2c27', legsColor: '#2c2a27' }, { fungus: 'cuerpo' })],
   jefe: [look('jefe', 'm', { build: 'robusta', skinTone: '#3c3e31', faceShape: 'cuadrada', heightCm: 180 }, { topColor: '#26211c', legsColor: '#211e1a' }, { fungus: 'jefe' })],
   saqueador: [
     look('saqueador_1', 'm', { skinTone: '#b07d57', eyeColor: '#2a1c12', build: 'atletica', heightCm: 178 }, { top: 'manga_larga', topColor: '#3b3f3a', outer: 'chaleco', outerColor: '#4b4233', legsColor: '#2d2926', hat: 'gorra' }, { infected: false, mask: '#8a2c2a' }),
     look('saqueador_2', 'f', { skinTone: '#8f5a38', eyeColor: '#2a1c12', build: 'atletica', heightCm: 172, hairStyle: 'recogido_alto' }, { topColor: '#4b4f43', outer: 'chaqueta', outerColor: '#3a3128', legsColor: '#35372f' }, { infected: false, mask: '#2b2f33' }),
+    look('saqueador_3', 'm', { skinTone: '#7a4a2e', eyeColor: '#1d130c', build: 'robusta', faceShape: 'cuadrada', hairStyle: 'rapado_militar', hairColor: '#16110e', heightCm: 184 }, { topColor: '#5f6152', outer: 'chaleco', outerColor: '#2c2f2b', legsColor: '#4a4634' }, { infected: false, beard: 1, age: 0.4, face: { nose: 0.9, brow: 0.7, jaw: 0.4 } }),
+    look('saqueador_4', 'm', { skinTone: '#c0956f', eyeColor: '#54603a', build: 'delgada', faceShape: 'alargada', hairStyle: 'corto_tactico', hairColor: '#5a3a22', heightCm: 173 }, { top: 'manga_larga', topColor: '#8a3a30', legsColor: '#2b3340', shoes: 'tenis', shoesColor: '#3a3a3a' }, { infected: false, beard: 0.5, pattern: 'cuadros', face: { nose: 0.7, cheek: -0.6, chin: 0.4 } }),
   ],
 };
 

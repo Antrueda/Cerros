@@ -9,6 +9,8 @@ interface TitleScreenProps {
   onStart: () => void;
   onContinue: () => void;
   onOpenCreator: () => void;
+  /** Carga, de 0 a 1. */
+  ready: number;
   hasSavedGame: boolean;
   difficulty: DifficultyId;
   onSelectDifficulty: (d: DifficultyId) => void;
@@ -22,6 +24,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onStart,
   onContinue,
   onOpenCreator,
+  ready,
   hasSavedGame,
   difficulty,
   onSelectDifficulty,
@@ -135,15 +138,17 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             type="button"
             data-start="true"
             onClick={onStart}
-            className="px-7 py-3 bg-[#d99f38] hover:bg-[#eab34a] text-[#141512] font-semibold text-sm tracking-wide rounded transition-colors cursor-pointer whitespace-nowrap"
+            disabled={ready < 1}
+            className="disabled:opacity-60 disabled:cursor-wait px-7 py-3 bg-[#d99f38] hover:bg-[#eab34a] text-[#141512] font-semibold text-sm tracking-wide rounded transition-colors cursor-pointer whitespace-nowrap"
           >
-            {hasSavedGame ? 'Nueva partida' : 'Jugar ahora'}
+            {ready < 1 ? `Cargando ${Math.round(ready * 100)} %` : hasSavedGame ? 'Nueva partida' : 'Jugar ahora'}
           </button>
           {hasSavedGame && (
             <button
               type="button"
               onClick={onContinue}
-              className="px-6 py-3 bg-[#2a4a47] hover:bg-[#355e5a] border border-[#67cfc5]/55 text-[#eafaf8] font-semibold text-sm rounded transition-colors cursor-pointer whitespace-nowrap"
+              disabled={ready < 1}
+              className="disabled:opacity-60 disabled:cursor-wait px-6 py-3 bg-[#2a4a47] hover:bg-[#355e5a] border border-[#67cfc5]/55 text-[#eafaf8] font-semibold text-sm rounded transition-colors cursor-pointer whitespace-nowrap"
             >
               Continuar partida
             </button>

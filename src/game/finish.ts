@@ -224,6 +224,9 @@ export class Finish {
   }
 
   /** En calidad Baja no hace falta guardar los cuadros. */
+  /** Donde se dibuja la escena antes del acabado. */
+  get canvas() { return this.scene; }
+
   rest() { if (this.scene) this.release(); }
 
   dispose() {

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { AutoQuality } from './quality';
+import { AutoQuality, liveQuality, QUALITY, QUALITY_LEVELS } from './quality';
 import { mergeStatic } from './merge';
 import { LightPool } from './lights';
 
@@ -60,4 +60,13 @@ test('las luces del grupo siguen a las más cercanas', () => {
   assert.deepEqual(lit(), [0, 10]);
   run(88);
   assert.deepEqual(lit(), [20, 90]);
+});
+
+test('a mitad de partida no cambia nada que obligue a recompilar', () => {
+  for (const built of QUALITY_LEVELS) for (const now of QUALITY_LEVELS) {
+    const q = liveQuality(built, now);
+    assert.equal(q.lights, QUALITY[built].lights);
+    assert.equal(q.shadow > 0, QUALITY[built].shadow > 0);
+  }
+  assert.equal(liveQuality('media', 'baja').pixels, 1);
 });

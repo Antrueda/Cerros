@@ -11,6 +11,16 @@ export const QUALITY: Record<QualityLevel, { pixels: number; shadow: number; lig
   alta: { pixels: 2, shadow: 2048, lights: 10, grass: 1, mirror: 512, film: 4, air: 1 },
 };
 
+/**
+ * Lo que puede cambiar a mitad de partida. Luces, sombras y acabado son los de `built`: cambiarlos obliga a
+ * recompilar todos los materiales y congela el juego un par de segundos.
+ */
+export function liveQuality(built: QualityLevel, now: QualityLevel) {
+  const b = QUALITY[built];
+  const n = QUALITY[now];
+  return { ...n, lights: b.lights, shadow: b.shadow && Math.min(b.shadow, n.shadow || 512), film: b.film && Math.min(b.film, n.film) };
+}
+
 /** Cada cuánto se juzga la fluidez, en segundos. */
 export const JUDGE_EVERY = 4;
 

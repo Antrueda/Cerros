@@ -260,12 +260,23 @@ const FACES: Record<FaceShape, { jaw: number; cheek: number; brow: number; chin:
   corazon: { jaw: -0.12, cheek: 0.07, brow: 0.05, chin: -0.22, long: 0.01 },
 };
 
-/** Forma de cara. Sirve igual para piel, ojos, cejas y pestañas. */
-export function shapeFace(p: THREE.Vector3, m: BodyMetrics, face: FaceShape) {
-  const f = FACES[face];
+export interface Traits { jaw: number; cheek: number; brow: number; chin: number; long: number; nose: number }
+
+/** Forma de cara, con rasgos propios encima. Sirve igual para piel, ojos, cejas y pestañas. */
+export function shapeFace(p: THREE.Vector3, m: BodyMetrics, face: FaceShape, own: Partial<Traits> = {}) {
+  const base = FACES[face];
+  const f = {
+    jaw: base.jaw + (own.jaw ?? 0) * 0.12, cheek: base.cheek + (own.cheek ?? 0) * 0.1, brow: base.brow + (own.brow ?? 0) * 0.05,
+    chin: base.chin + (own.chin ?? 0) * 0.16, long: base.long + (own.long ?? 0) * 0.06,
+  };
   const size = m.top - m.chin;
   const h = (p.y - m.chin) / size;
   if (h < -0.35 || h > 1.05 || Math.abs(p.x) > 0.12) return;
+  if (own.nose) {
+    const w = Math.max(0, 1 - (p.x / 0.026) ** 2) * bump(h, 0.39, 0.15) * THREE.MathUtils.smoothstep(p.z - m.headZ, 0.075, 0.105);
+    p.z += own.nose * 0.013 * w;
+    p.x *= 1 + own.nose * 0.3 * w;
+  }
   const front = THREE.MathUtils.smoothstep(p.z - m.headZ, -0.07, 0.03);
   p.x *= 1 + front * (f.jaw * bump(h, 0.16, 0.3) + f.cheek * bump(h, 0.36, 0.28) + f.brow * bump(h, 0.72, 0.3) + f.chin * bump(h, 0.02, 0.16));
   if (h < 0.5) p.y -= f.long * size * front * (h > 0 ? 0.5 - h : Math.max(0, 0.5 + h * 1.4)) * 1.6;

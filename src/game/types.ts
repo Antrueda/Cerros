@@ -281,6 +281,8 @@ export interface HudSnapshot {
   mouseSensitivity: number;
   /** Nivel de imagen en uso y el que se eligió. */
   quality: import('./quality').QualityLevel;
+  /** Carga de personajes y sombreadores, de 0 a 1. */
+  ready: number;
   qualityChoice: import('./quality').QualityChoice;
   onZipline: boolean;
   inFloodedPark: boolean;

@@ -83,6 +83,7 @@ const INITIAL_HUD: HudSnapshot = {
   },
   bossBar: null,
   difficulty: 'superviviente',
+  ready: 0,
   hasSavedGame: false,
   bleeding: 0,
   grabState: null,
@@ -176,6 +177,7 @@ export default function App() {
           onStart={() => engineRef.current?.startGame()}
           onContinue={() => engineRef.current?.continueSavedGame()}
           onOpenCreator={() => engineRef.current?.setScreen('creator')}
+          ready={hud.ready}
           hasSavedGame={hud.hasSavedGame}
           difficulty={hud.difficulty}
           onSelectDifficulty={(d) => engineRef.current?.setDifficulty(d)}

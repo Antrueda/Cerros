@@ -1,11 +1,17 @@
 // Zero-dependency procedural Web Audio synthesizer for Cerros de Ceniza
 
+import { PLACES, type Ambience } from './ambience';
+
 class GameAudio {
   private ctx: AudioContext | null = null;
   private muted = false;
   private noiseBuffer: AudioBuffer | null = null;
   private musicTimer = 0;
   private musicBeat = 0;
+  private beds: { wind: GainNode; rain: GainNode; water: GainNode; hum: GainNode; windTone: BiquadFilterNode; rainTone: BiquadFilterNode } | null = null;
+  private bedTimer = 0;
+  private soundTimer = 4;
+  private gustT = 0;
 
   public unlock() {
     if (this.ctx) {
@@ -32,6 +38,7 @@ class GameAudio {
 
   public setMuted(m: boolean) {
     this.muted = m;
+    if (m) this.silenceAmbience();
   }
 
   public isMuted() {
@@ -198,9 +205,35 @@ class GameAudio {
     this.tone(165, 146, 0.75, 'triangle', 0.1);
   }
 
-  public enemyKill() {
-    this.tone(240, 75, 0.16, 'sawtooth', 0.12);
-    this.noise(0.12, 620, 0.1, 'lowpass');
+  /** Último quejido, distinto cada vez y según quién cae. */
+  public enemyKill(type: 'errante' | 'chasqueador' | 'bruto' | 'saqueador' | 'jefe') {
+    const v = 0.82 + Math.random() * 0.36;
+    const long = 0.32 + Math.random() * 0.3;
+    if (type === 'saqueador') {
+      this.tone(250 * v, 92, long, 'sawtooth', 0.07);
+      this.tone(380 * v, 150, long * 0.7, 'triangle', 0.05);
+      this.noise(long * 0.8, 780 * v, 0.05);
+      return;
+    }
+    const base = type === 'bruto' || type === 'jefe' ? 82 : type === 'chasqueador' ? 300 : 165;
+    this.tone(base * v, base * 0.38, long, 'sawtooth', 0.1);
+    this.noise(long, base * 3.4 * v, 0.1, 'bandpass');
+    // Gorgoteo.
+    for (let i = 1; i < 4; i++) setTimeout(() => this.noise(0.05, (260 + Math.random() * 260) * v, 0.09, 'bandpass'), long * 260 * i);
+  }
+
+  /** Filo que entra en la carne. */
+  public gash() {
+    const v = 0.9 + Math.random() * 0.25;
+    this.noise(0.05, 3400 * v, 0.13, 'highpass');
+    setTimeout(() => this.noise(0.13, 520 * v, 0.2, 'bandpass'), 22);
+  }
+
+  /** El cuerpo llega al piso. */
+  public bodyFall(heavy: boolean) {
+    this.tone(heavy ? 62 : 88, 30, 0.16, 'sine', heavy ? 0.34 : 0.22);
+    this.noise(0.13, 300, heavy ? 0.2 : 0.13, 'lowpass');
+    setTimeout(() => this.noise(0.08, 420, 0.06, 'lowpass'), 130);
   }
 
   public headshot() {
@@ -237,10 +270,141 @@ class GameAudio {
     this.tone(980, 640, 0.04, 'square', 0.06);
   }
 
-  public rainTick(intensity: number) {
-    if (this.muted || intensity < 0.25 || !this.ctx || !this.noiseBuffer || this.ctx.state !== 'running') return;
-    if (Math.random() < intensity * 0.28) {
-      this.noise(0.18, 2600 + Math.random() * 1400, 0.012 * intensity, 'highpass');
+  /** Capas continuas: viento, lluvia, agua y zumbido. Se crean una vez y solo cambia su volumen. */
+  private openBeds(ctx: AudioContext) {
+    const len = ctx.sampleRate * 5;
+    const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    const fade = ctx.sampleRate * 0.5;
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    // El final se funde con el comienzo para que la vuelta no suene.
+    for (let i = 0; i < fade; i++) data[len - fade + i] = data[len - fade + i] * (1 - i / fade) + data[i] * (i / fade);
+    const bed = (type: BiquadFilterType, freq: number, q: number, rate: number) => {
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.loop = true;
+      src.loopStart = 0.5;
+      src.playbackRate.value = rate;
+      const filter = ctx.createBiquadFilter();
+      filter.type = type;
+      filter.frequency.value = freq;
+      filter.Q.value = q;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      src.connect(filter).connect(gain).connect(ctx.destination);
+      src.start(0, Math.random() * 4);
+      return { filter, gain };
+    };
+    const wind = bed('bandpass', 380, 0.9, 0.5);
+    const rain = bed('bandpass', 3200, 0.4, 1);
+    const water = bed('bandpass', 900, 0.7, 0.8);
+    const hum = ctx.createGain();
+    hum.gain.value = 0;
+    hum.connect(ctx.destination);
+    for (const [f, v] of [[58, 0.6], [87.4, 0.3], [116.7, 0.12]]) {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'triangle';
+      o.frequency.value = f;
+      g.gain.value = v;
+      o.connect(g).connect(hum);
+      o.start();
+    }
+    this.beds = { wind: wind.gain, rain: rain.gain, water: water.gain, hum, windTone: wind.filter, rainTone: rain.filter };
+    return this.beds;
+  }
+
+  public silenceAmbience() {
+    if (!this.beds || !this.ctx) return;
+    for (const g of [this.beds.wind, this.beds.rain, this.beds.water, this.beds.hum]) g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.25);
+  }
+
+  /** Sonido del lugar: capas continuas y, cada tanto, algo que se oye a lo lejos. */
+  public updateAmbience(dt: number, place: Ambience, air: { night: boolean; rain: number; roofed: boolean; calm: number }) {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const p = PLACES[place];
+    this.gustT += dt;
+    this.bedTimer -= dt;
+    if (this.bedTimer <= 0) {
+      this.bedTimer = 0.35;
+      const b = this.beds ?? this.openBeds(this.ctx);
+      const now = this.ctx.currentTime;
+      // Ráfagas: tres ondas que no calzan entre sí.
+      const gust = 0.55 + 0.25 * Math.sin(this.gustT * 0.31) + 0.2 * Math.sin(this.gustT * 0.83 + 1);
+      b.wind.gain.setTargetAtTime(p.wind * 1.6 * gust, now, 0.7);
+      b.windTone.frequency.setTargetAtTime(p.windTone * (0.75 + 0.5 * gust), now, 0.7);
+      b.rain.gain.setTargetAtTime(air.rain < 0.2 || place === 'tunel' ? 0 : air.rain * (air.roofed ? 0.045 : 0.05), now, 0.5);
+      // Bajo techo la lluvia llega apagada.
+      b.rainTone.frequency.setTargetAtTime(air.roofed ? 620 : 3200, now, 0.3);
+      b.water.gain.setTargetAtTime(p.water, now, 0.8);
+      b.hum.gain.setTargetAtTime(p.hum, now, 0.8);
+    }
+    this.soundTimer -= dt * (0.4 + 0.6 * air.calm);
+    if (this.soundTimer > 0) return;
+    this.soundTimer = p.every * (0.5 + Math.random());
+    const list = air.night ? p.night : p.day;
+    this.far(list[Math.floor(Math.random() * list.length)]);
+  }
+
+  /** Un sonido lejano, a un lado o al otro. */
+  private far(what: string) {
+    const ctx = this.ctx!;
+    const pan = ctx.createStereoPanner();
+    pan.pan.value = Math.random() * 1.6 - 0.8;
+    pan.connect(ctx.destination);
+    setTimeout(() => pan.disconnect(), 4000);
+    const v = 0.85 + Math.random() * 0.3;
+    /** Tono con ataque suave; `bend` es la frecuencia final. */
+    const note = (at: number, f: number, bend: number, dur: number, vol: number, type: OscillatorType = 'sine') => {
+      const t = ctx.currentTime + at;
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = type;
+      o.frequency.setValueAtTime(f * v, t);
+      o.frequency.exponentialRampToValueAtTime(bend * v, t + dur);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(vol * 2, t + Math.min(0.04, dur * 0.25));
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g).connect(pan);
+      o.start(t);
+      o.stop(t + dur + 0.02);
+    };
+    const hiss = (at: number, f: number, dur: number, vol: number, type: BiquadFilterType = 'bandpass') => {
+      const t = ctx.currentTime + at;
+      const s = ctx.createBufferSource();
+      s.buffer = this.noiseBuffer;
+      s.loop = true;
+      const fl = ctx.createBiquadFilter();
+      fl.type = type;
+      fl.frequency.value = f * v;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(vol * 2, t + dur * 0.3);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      s.connect(fl).connect(g).connect(pan);
+      s.start(t);
+      s.stop(t + dur + 0.02);
+    };
+    const times = (n: number, gap: number, f: (at: number, i: number) => void) => { for (let i = 0; i < n; i++) f(i * gap * (0.9 + Math.random() * 0.2), i); };
+    switch (what) {
+      case 'perro': times(2 + Math.floor(Math.random() * 3), 0.34, (t) => { note(t, 430, 210, 0.13, 0.03, 'sawtooth'); hiss(t, 900, 0.1, 0.025); }); break;
+      case 'lata': note(0, 1240, 980, 0.18, 0.02, 'triangle'); times(3, 0.14, (t, i) => note(t + 0.15, 1500 - i * 130, 1100, 0.1, 0.014 / (i + 1), 'triangle')); break;
+      case 'paloma': times(3, 0.5, (t) => note(t, 330, 395, 0.38, 0.018)); break;
+      case 'copeton': note(0, 3100, 3900, 0.1, 0.018); note(0.13, 4100, 3300, 0.1, 0.018); times(4, 0.07, (t) => note(t + 0.28, 3700, 3500, 0.05, 0.014)); break;
+      case 'grillos': times(14, 0.11, (t) => note(t, 4300, 4350, 0.05, 0.011, 'triangle')); break;
+      case 'buho': note(0, 390, 370, 0.35, 0.03); note(0.55, 400, 330, 0.7, 0.034); break;
+      case 'rana': times(5, 0.22, (t) => note(t, 950, 1350, 0.07, 0.016, 'triangle')); break;
+      case 'rama': hiss(0, 1700, 0.05, 0.06); hiss(0.09, 1100, 0.08, 0.04); break;
+      case 'hojas': hiss(0, 3600, 1.5, 0.022, 'highpass'); break;
+      case 'gota': note(0, 900, 1700, 0.07, 0.04); note(0.16, 900, 1600, 0.07, 0.014); note(0.34, 880, 1500, 0.07, 0.006); break;
+      case 'metal': note(0, 210, 148, 2.2, 0.026, 'sawtooth'); note(0.1, 313, 236, 1.8, 0.012, 'triangle'); break;
+      case 'quejido': note(0, 155, 98, 1.3, 0.024, 'sawtooth'); hiss(0.1, 520, 1.1, 0.02); break;
+      case 'grito': note(0, 620, 940, 0.3, 0.012, 'sawtooth'); note(0.28, 940, 380, 0.9, 0.014, 'sawtooth'); break;
+      case 'disparos': times(1 + Math.floor(Math.random() * 4), 0.28, (t) => hiss(t, 520, 0.4, 0.07, 'lowpass')); break;
+      case 'chispa': times(4, 0.06, (t) => hiss(t, 4200, 0.03, 0.035, 'highpass')); note(0, 118, 118, 0.35, 0.016, 'square'); break;
+      case 'crujido': note(0, 128, 176, 0.5, 0.02, 'sawtooth'); hiss(0.05, 700, 0.4, 0.012); break;
+      case 'campana': note(0, 523, 521, 2.8, 0.022); note(0, 1256, 1250, 1.6, 0.009); note(0, 262, 261, 3, 0.014); break;
+      case 'lona': times(3, 0.2, (t) => hiss(t, 420, 0.2, 0.04)); break;
     }
   }
 

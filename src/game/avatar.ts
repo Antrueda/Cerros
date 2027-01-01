@@ -5,7 +5,8 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 import { buildHair, buildOffset, clip, METRICS, shapeFace, shapeFigure, toGeometry, weld, type BodyMetrics } from './bodyGeometry';
 import { buildFungus, buildMask, type NpcLook } from './npc';
 import { distant } from './distant';
-import { addGrime, buildHat, buildOutfit, buildPack, buildQuiver, fabricMaterial, hatLine, sewOutfit } from './wardrobe';
+import { addGrime, addLife, buildHat, buildHelmet, buildOutfit, buildPack, buildQuiver, fabricMaterial, hatLine, sewOutfit, WOUNDS, woundable } from './wardrobe';
+import type { Fall } from './falls';
 import { GRAB, MANTLE, type ParkourMove } from './parkour';
 import type { CharacterProfile, WeaponId } from './types';
 
@@ -50,6 +51,10 @@ export interface AvatarState {
   stagger?: number | null;
   /** Echado hacia atrás por un golpe: 0 empieza, 1 ya se repuso. */
   recoil?: number | null;
+  /** Con qué gesto recibe el golpe. */
+  hurt?: 'pecho' | 'cabeza' | 'atras';
+  /** Muerto: cómo cae. */
+  fall?: Fall;
 }
 
 /** De pie y sin hacer nada; los demás personajes solo cambian lo que usan. */
@@ -315,10 +320,10 @@ function rigFor(body: 'm' | 'f', model: THREE.Object3D, clips: THREE.AnimationCl
   return rig;
 }
 
-function moveFace(geo: THREE.BufferGeometry, m: BodyMetrics, face: CharacterProfile['faceShape']) {
+function moveFace(geo: THREE.BufferGeometry, m: BodyMetrics, face: CharacterProfile['faceShape'], own?: NpcLook['face']) {
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
-    shapeFace(_a.fromBufferAttribute(pos, i), m, face);
+    shapeFace(_a.fromBufferAttribute(pos, i), m, face, own);
     pos.setXYZ(i, _a.x, _a.y, _a.z);
   }
 }
@@ -368,16 +373,17 @@ function dress(
   };
 
   const garments = buildOutfit(soup, m, profile.outfit, names);
-  const clothes: Parameters<typeof sewOutfit>[0] = [...garments];
+  // La camisa es siempre la primera prenda.
+  const clothes: Parameters<typeof sewOutfit>[0] = garments.map((g, i) => (i ? g : { ...g, pattern: look?.pattern }));
   if (look?.mask) clothes.push({ geometry: buildMask(soup, m), color: look.mask, kind: 'tela' });
   addSkinned(sewOutfit(clothes), fabricMaterial(infected));
 
   const hidden = soup.pos.map((p) => garments.some((g) => g.covers(p) > 0.018));
-  const hasHat = profile.outfit.hat !== 'ninguno';
+  const hasHat = profile.outfit.hat !== 'ninguno' || Boolean(look?.helmet);
   let hairGeo = buildHair(soup, m, profile.hairStyle);
   if (hasHat) hairGeo = toGeometry(clip(weld(hairGeo).soup, hatLine(m)));
   // Las trenzas cuelgan libres: no siguen la forma del mentón.
-  if (profile.hairStyle !== 'trenzas_afro') moveFace(hairGeo, m, profile.faceShape);
+  if (profile.hairStyle !== 'trenzas_afro') moveFace(hairGeo, m, profile.faceShape, look?.face);
   addSkinned(hairGeo, new THREE.MeshStandardMaterial({ color: profile.hairColor, roughness: /rapado|rizado/.test(profile.hairStyle) ? 0.95 : 0.7, side: THREE.DoubleSide }));
   if (look?.fungus) {
     const glow = look.fungus === 'jefe';
@@ -387,7 +393,7 @@ function dress(
     ).userData.glow = true;
   }
   // La cara se moldea al final para que un mentón largo no cuente como cuello.
-  for (const p of soup.pos) shapeFace(p, m, profile.faceShape);
+  for (const p of soup.pos) shapeFace(p, m, profile.faceShape, look?.face);
 
   const HAIR_BASE = '#5a3f2b';
   for (const mesh of meshes) {
@@ -401,6 +407,7 @@ function dress(
       tint(mat, profile.skinTone, '#c48a68');
       mat.roughness = 1;
       if (infected) addGrime(mat, m);
+      else if (look) addLife(mat, m, look.beard ?? 0, look.age ?? 0, profile.hairColor);
       for (let i = 0; i < pos.count; i++) pos.setXYZ(i, ...soup.pos[map[i]].toArray());
       const idx = geo.index!;
       const keep: number[] = [];
@@ -416,12 +423,15 @@ function dress(
       for (let i = 0; i < nor.count; i++) sum[map[i]].add(v.fromBufferAttribute(nor, i));
       for (let i = 0; i < nor.count; i++) { v.copy(sum[map[i]]).normalize(); nor.setXYZ(i, v.x, v.y, v.z); }
     } else {
-      moveFace(geo, m, profile.faceShape);
+      moveFace(geo, m, profile.faceShape, look?.face);
       if (/Eyes/.test(mesh.name)) {
         mat.map = paintIris(mat.map!, profile.eyeColor);
         mat.roughness = 0.18;
         owned.push(mat.map);
-      } else tint(mat, profile.hairColor, HAIR_BASE);
+      } else {
+        // Cejas y pestañas siempre más oscuras que el pelo: claras parecen gafas.
+        tint(mat, `#${new THREE.Color(profile.hairColor).lerp(new THREE.Color('#1c1815'), 0.6).getHexString()}`, HAIR_BASE);
+      }
     }
     mesh.geometry = geo;
     mesh.material = mat;
@@ -445,7 +455,8 @@ function dress(
       attach('Head', new THREE.Mesh(geo, mat));
     });
   }
-  if (hasHat) attach('Head', new THREE.Mesh(buildHat(m), new THREE.MeshStandardMaterial({ color: profile.outfit.hatColor, roughness: 0.9, side: THREE.DoubleSide })));
+  if (look?.helmet) attach('Head', new THREE.Mesh(buildHelmet(m), new THREE.MeshStandardMaterial({ color: look.helmet, roughness: 0.42, side: THREE.DoubleSide })));
+  else if (hasHat) attach('Head', new THREE.Mesh(buildHat(m), new THREE.MeshStandardMaterial({ color: profile.outfit.hatColor, roughness: 0.9, side: THREE.DoubleSide })));
 
   if (look && !look.pack) return owned;
   let back = 0;
@@ -503,14 +514,18 @@ export function loadNpc(look: NpcLook): Promise<() => PlayerAvatar> {
       for (const m of heavy) m.geometry.userData.far = await distant(m.geometry, 0.2, 0.035);
       return () => {
         const copy = cloneSkinned(model);
+        const wounds = { value: Array.from({ length: WOUNDS }, () => new THREE.Vector4(0, 0, 0, 0)) };
         let skeleton: THREE.Skeleton | null = null;
         copy.traverse((o) => {
           const mesh = o as THREE.SkinnedMesh;
           if (!mesh.isMesh) return;
           const src = mesh.material as THREE.MeshStandardMaterial;
           const mat = src.clone();
-          mat.onBeforeCompile = src.onBeforeCompile;
-          mat.customProgramCacheKey = src.customProgramCacheKey;
+          if (mesh.isSkinnedMesh && !/_Eye/.test(mesh.name)) woundable(mat, src, wounds);
+          else {
+            mat.onBeforeCompile = src.onBeforeCompile;
+            mat.customProgramCacheKey = src.customProgramCacheKey;
+          }
           mesh.material = mat;
           if (!mesh.isSkinnedMesh) return;
           // clone() repite el esqueleto en cada malla; con uno basta.
@@ -519,7 +534,9 @@ export function loadNpc(look: NpcLook): Promise<() => PlayerAvatar> {
           mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 2);
         });
         // Los materiales no se liberan: Three.js volvería a compilar el sombreador en la siguiente aparición.
-        return new PlayerAvatar(copy, rig, look.profile, [], look.infected, CARBINE);
+        const avatar = new PlayerAvatar(copy, rig, look.profile, [], look.infected, CARBINE);
+        avatar.wounds = wounds.value;
+        return avatar;
       };
     });
     p.catch(() => npcs.delete(look.id));
@@ -552,6 +569,10 @@ export class PlayerAvatar {
   private stride = 1;
   private isFar = false;
   private faceBits: THREE.Object3D[] = [];
+  /** Heridas pintadas en piel y ropa (ver `woundable`). */
+  wounds: THREE.Vector4[] = [];
+  private nextWound = 0;
+  private fallT = 0;
   /** La izquierda suelta la pistola al moverse, y cualquier arma al cambiarla. */
   private leftHold = 1;
   private gunDir = new THREE.Vector3(0, 0, 1);
@@ -607,9 +628,42 @@ export class PlayerAvatar {
     return out;
   }
 
+  /** Dónde queda el pecho en el plano, para el charco de un cuerpo caído. */
+  chest(): [number, number] {
+    const p = this.bones.spine_02.getWorldPosition(_a);
+    return [p.x, p.z];
+  }
+
   /** Centro de la cabeza en el mundo, para los disparos. */
   headCenter(out: THREE.Vector3): THREE.Vector3 {
     return out.set(0, 0.1, 0.02).applyMatrix4(this.bones.Head.matrixWorld);
+  }
+
+  /** Abre una herida en el punto del cuerpo más cercano a `at` (mundo). */
+  wound(at: THREE.Vector3, size: number) {
+    if (!this.wounds.length) return;
+    let skin: THREE.SkinnedMesh | undefined;
+    this.root.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh && /Body/.test(o.name)) skin ??= o as THREE.SkinnedMesh; });
+    if (!skin) return;
+    const { skeleton } = skin;
+    let near = Infinity;
+    const rest = new THREE.Vector3();
+    for (const n of ['Head', 'spine_01', 'spine_03', 'pelvis', 'upperarm_l', 'upperarm_r', 'lowerarm_l', 'lowerarm_r', 'thigh_l', 'thigh_r', 'calf_l', 'calf_r']) {
+      const i = skeleton.bones.indexOf(this.bones[n] as THREE.Bone);
+      const d = this.bones[n].getWorldPosition(_a).distanceTo(at);
+      if (d >= near) continue;
+      near = d;
+      // Del mundo al hueso, y del hueso al cuerpo en reposo.
+      rest.copy(at).applyMatrix4(_m.copy(this.bones[n].matrixWorld).invert()).applyMatrix4(_m.copy(skeleton.boneInverses[i]).invert());
+    }
+    const pos = skin.geometry.attributes.position;
+    let best = Infinity;
+    for (let i = 0; i < pos.count; i++) {
+      const d = _a.fromBufferAttribute(pos, i).distanceToSquared(rest);
+      if (d < best) { best = d; _b.copy(_a); }
+    }
+    this.wounds[this.nextWound].set(_b.x, _b.y, _b.z, size);
+    this.nextWound = (this.nextWound + 1) % this.wounds.length;
   }
 
   private play(layer: 'lower' | 'upper', name: string, fade: number, timeScale = 1) {
@@ -657,16 +711,25 @@ export class PlayerAvatar {
 
     const both = (fn: (layer: 'lower' | 'upper') => void) => { fn('lower'); fn('upper'); };
     if (s.dead) {
-      both((l) => {
-        const a = this.play(l, 'Death01', 0.12);
-        a.setLoop(THREE.LoopOnce, 1);
-        a.clampWhenFinished = true;
-      });
+      this.fallT += dt;
+      const f = s.fall;
+      if (f?.kind === 'bruces') {
+        const t = Math.min(1, this.fallT / 0.55);
+        both((l) => this.scrub(l, 'Roll', t * t, 0, 0.19));
+      } else {
+        both((l) => {
+          const a = this.play(l, f?.kind === 'vuela' ? 'Hit_Knockback' : 'Death01', 0.1, f?.kind === 'vuela' ? 1.15 : 0.95 + (f?.seed ?? 0.5) * 0.35);
+          a.setLoop(THREE.LoopOnce, 1);
+          a.clampWhenFinished = true;
+        });
+      }
+      if (f) yaw = f.yaw - s.yaw;
       gunGoal = 0;
     } else if (s.recoil != null) {
       const p = s.recoil;
       const back = p < 0.22 ? p / 0.22 : 1 - ((p - 0.22) / 0.78) ** 2;
-      both((l) => this.scrub(l, 'Hit_Knockback', 0.03 + 0.045 * back));
+      if (s.hurt && s.hurt !== 'atras') both((l) => this.scrub(l, s.hurt === 'cabeza' ? 'Hit_Head' : 'Hit_Chest', 0.05 + 0.4 * back));
+      else both((l) => this.scrub(l, 'Hit_Knockback', 0.03 + 0.045 * back));
       gunGoal = 0;
     } else if (s.stagger != null) {
       both((l) => this.scrub(l, 'Hit_Chest', s.stagger!));
@@ -729,7 +792,7 @@ export class PlayerAvatar {
     this.stride = damp(this.stride, gait.stride, 10, dt);
     this.leftHold = damp(this.leftHold, s.swap || (s.weapon === 'pistol' && !s.gunRaised && Math.hypot(s.vx, s.vz) > 3) ? 0 : 1, 14, dt);
     this.lean = damp(this.lean, lean, 12, dt);
-    this.bodyYaw = s.roll ? Math.atan2(Math.sin(yaw), Math.cos(yaw)) : damp(this.bodyYaw, 0, 12, dt);
+    this.bodyYaw = s.dead && s.fall ? damp(this.bodyYaw, Math.atan2(Math.sin(yaw), Math.cos(yaw)), 9, dt) : s.roll ? Math.atan2(Math.sin(yaw), Math.cos(yaw)) : damp(this.bodyYaw, 0, 12, dt);
     this.root.rotation.set(0, this.bodyYaw, this.lean);
     // Inclinado sobre el muro: los pies quedan contra él.
     this.root.position.x = this.lean * 0.7;
@@ -754,6 +817,8 @@ export class PlayerAvatar {
       _x.set(1, 0, 0).applyQuaternion(this.root.getWorldQuaternion(_q));
       rotateWorld(B.spine_01, new THREE.Quaternion().setFromAxisAngle(_x, THREE.MathUtils.clamp(s.slope, -0.3, 0.6) * 0.3));
     }
+
+    if (s.dead && s.fall) this.settle(s.fall);
 
     if (this.jolt.t < 0.5) {
       this.jolt.t += dt;
@@ -790,6 +855,31 @@ export class PlayerAvatar {
       _b.set(0, 0, 1).applyQuaternion(B.Head.getWorldQuaternion(_q));
       rotateWorld(B.Head, new THREE.Quaternion().slerp(_q.setFromUnitVectors(_b, _a), this.gaze));
     }
+  }
+
+  /** Postura final de un cuerpo: brazos, piernas y cabeza distintos en cada caída, y apoyado en el piso. */
+  private settle(f: Fall) {
+    const B = this.bones;
+    const k = THREE.MathUtils.smoothstep(this.fallT, 0.35, 1.1);
+    const r = (n: number) => Math.sin(f.seed * 97 + n * 2.4);
+    const turn = (bone: THREE.Object3D, axis: THREE.Vector3, a: number) => rotateWorld(bone, new THREE.Quaternion().setFromAxisAngle(axis, a * k));
+    // Girar sobre el eje vertical no despega nada del piso.
+    turn(B.upperarm_l, UP, r(1) * 0.7);
+    turn(B.upperarm_r, UP, r(2) * 0.7);
+    turn(B.lowerarm_l, UP, r(3) * 0.6);
+    turn(B.lowerarm_r, UP, r(4) * 0.6);
+    turn(B.thigh_l, UP, 0.12 + r(5) * 0.2);
+    turn(B.thigh_r, UP, -0.12 + r(6) * 0.2);
+    _x.set(0, 1, 0).applyQuaternion(B.Head.getWorldQuaternion(_q));
+    turn(B.Head, _x.clone(), r(7) * 0.9);
+    if (f.kind !== 'bruces') return;
+    const base = this.root.getWorldPosition(_a).y;
+    let low = Infinity;
+    for (const [n, radius] of [['pelvis', 0.11], ['spine_03', 0.12], ['Head', 0.05], ['calf_l', 0.06], ['calf_r', 0.06], ['foot_l', 0.05], ['foot_r', 0.05]] as const) {
+      low = Math.min(low, B[n].getWorldPosition(_b).y - radius * this.height - base);
+    }
+    this.root.position.y -= (low * k) / (this.root.parent?.getWorldScale(_c).y ?? 1);
+    this.root.updateWorldMatrix(false, true);
   }
 
   /** La mano sobre ese mango; se calcula una vez por cuerpo. Sin `grip` es un puño cerrado sobre una barra. */

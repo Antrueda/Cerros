@@ -242,6 +242,16 @@ export function buildHat(m: BodyMetrics): THREE.BufferGeometry {
   return mergeGeometries([dome, visor])!;
 }
 
+/** Casco de obra: copa con nervio y ala corta. */
+export function buildHelmet(m: BodyMetrics): THREE.BufferGeometry {
+  const rim = m.chin + (m.top - m.chin) * 0.74;
+  const tall = m.top - rim + 0.035;
+  const dome = new THREE.SphereGeometry(1, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.114, tall, 0.132);
+  const ridge = new THREE.TorusGeometry(1, 0.08, 6, 20, Math.PI).rotateY(Math.PI / 2).scale(0.11, tall + 0.002, 0.131);
+  const brim = new THREE.CylinderGeometry(0.128, 0.13, 0.008, 28).scale(1, 1, 1.18).translate(0, 0.002, 0.012);
+  return mergeGeometries([dome, ridge, brim])!.translate(0, rim, m.headZ + 0.002);
+}
+
 /** Por encima de esta línea el pelo queda dentro de la gorra. */
 export const hatLine = (m: BodyMetrics): Field => (p) => m.chin + (m.top - m.chin) * 0.8 - p.y;
 
@@ -333,6 +343,38 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.045,.006,.005), gore*.85);`);
   mat.customProgramCacheKey = () => `infectado-${m.height}`;
 }
 
+/** Piel de gente viva: tono desparejo, barba y líneas de la edad. */
+export function addLife(mat: THREE.MeshStandardMaterial, m: BodyMetrics, beard: number, age: number, hair: string) {
+  const size = m.top - m.chin;
+  const c = new THREE.Color(hair);
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uLife = { value: new THREE.Vector4(beard, age, 0, 0) };
+    sh.uniforms.uHair = { value: c };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRest;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>\nuniform vec4 uLife; uniform vec3 uHair;\nvarying vec3 vRest;\n${NOISE}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+diffuseColor.rgb *= .9 + n3(vRest*17.)*.2;
+float fh = (vRest.y - ${m.chin.toFixed(4)})/${size.toFixed(4)};
+float ahead = smoothstep(.0,.045, vRest.z - ${m.headZ.toFixed(4)});
+float ax = abs(vRest.x);
+// Mejillas y nariz con más color.
+diffuseColor.rgb *= mix(vec3(1.), vec3(1.1,.93,.9), ahead*(1. - smoothstep(.05,.16,abs(fh-.4)))*(1. - smoothstep(.02,.07,ax)));
+float low = (1. - smoothstep(.27,.33, fh - smoothstep(.045,.07,ax)*.2)) * smoothstep(-.16,-.06,fh) * smoothstep(-.03,.02, vRest.z - ${m.headZ.toFixed(4)});
+float lips = 1. - smoothstep(.8,1.15, length(vec2(vRest.x/.027, (fh-.2)/.05)));
+float hairs = low*(1.-lips)*uLife.x*(.45 + .75*n3(vRest*vec3(520.,260.,520.)));
+diffuseColor.rgb = mix(diffuseColor.rgb, uHair*.55, clamp(hairs,0.,.92));
+float brow = smoothstep(.72,.76,fh)*(1.-smoothstep(.86,.92,fh))*smoothstep(.6,1.,sin(fh*150.+ax*14.));
+float fold1 = 1. - smoothstep(.0,.0035, abs(ax - .018 - (.33-fh)*.1));
+float smile = fold1*smoothstep(.16,.2,fh)*(1.-smoothstep(.32,.36,fh));
+float bags = (1.-smoothstep(.0,.02,abs(fh-.5)))*smoothstep(.012,.02,ax)*(1.-smoothstep(.042,.05,ax));
+diffuseColor.rgb *= 1. - ahead*uLife.y*(brow*.3 + smile*.4 + bags*.25);`);
+  };
+  mat.customProgramCacheKey = () => `vivo-${m.height}`;
+}
+
 /** Tela sin texturas: la trama y la mugre salen de la posición en reposo, así no hay costuras. */
 export function fabricMaterial(bloody = false): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide });
@@ -353,22 +395,63 @@ float wear = n3(vRest*9.)*.6 + n3(vRest*31.)*.4;
 diffuseColor.rgb *= 1. + weave*vFabric.y + (wear-.5)*.42;
 float mud = smoothstep(.5,.0,vRest.y)*n3(vRest*22.);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.075,.055,.036), clamp(mud*.75 + smoothstep(.7,.95,wear)*.25,0.,.7));
-diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.018), diffuseColor.rgb, smoothstep(.006,.022,vRest.y)), vFabric.w);
+diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.018), diffuseColor.rgb, smoothstep(.006,.022,vRest.y)), max(vFabric.w, 0.));
+if (vFabric.w < -.5) {
+  float band = smoothstep(-.15,.15, sin(vRest.y*92.));
+  if (vFabric.w < -1.5) band = (band + smoothstep(-.15,.15, sin((vRest.x + vRest.z)*92.)))*.5;
+  diffuseColor.rgb *= mix(.42, 1.3, band);
+}
 ${bloody ? BLOOD : ''}`);
   };
   mat.customProgramCacheKey = () => `tela-${bloody}`;
   return mat;
 }
 
+export const WOUNDS = 8;
+
+/** Heridas frescas sobre piel o tela: cada una es un punto del cuerpo en reposo y su tamaño. */
+export function woundable(mat: THREE.Material, src: THREE.Material, wounds: { value: THREE.Vector4[] }) {
+  mat.onBeforeCompile = (sh, renderer) => {
+    src.onBeforeCompile(sh, renderer);
+    sh.uniforms.uWound = wounds;
+    if (!sh.vertexShader.includes('vRest')) {
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vRest;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vRest;\n${NOISE}`);
+    }
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>\nuniform vec4 uWound[${WOUNDS}];`)
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+if (uWound[0].w > 0.) {
+  float ragged = .55 + .5*n3(vRest*30.) + .4*n3(vRest*85.);
+  float wet = 0., cut = 0.;
+  for (int i = 0; i < ${WOUNDS}; i++) {
+    vec4 w = uWound[i];
+    if (w.w <= 0.) break;
+    vec3 q = vRest - w.xyz;
+    // La sangre escurre hacia abajo.
+    float d = length(q*vec3(1., q.y < 0. ? .5 : 1., 1.));
+    wet = max(wet, 1. - smoothstep(w.w*ragged*.78, w.w*ragged, d));
+    cut = max(cut, 1. - smoothstep(w.w*.2, w.w*.3, d*(1.5 - ragged*.5)));
+  }
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.07,.003,.003), wet*.93);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.025,.001,.001), cut);
+  roughnessFactor = mix(roughnessFactor, .5, wet);
+}`);
+  };
+  mat.customProgramCacheKey = () => `${src.customProgramCacheKey()}-herida`;
+}
+
 /** Une todas las prendas en una malla: color y tela van en cada vértice. */
-export function sewOutfit(parts: { geometry: THREE.BufferGeometry; color: string; kind: Garment['kind'] }[]): THREE.BufferGeometry {
-  for (const { geometry, color, kind } of parts) {
+export function sewOutfit(parts: { geometry: THREE.BufferGeometry; color: string; kind: Garment['kind']; pattern?: 'rayas' | 'cuadros' }[]): THREE.BufferGeometry {
+  for (const { geometry, color, kind, pattern } of parts) {
     const f = FABRIC[kind];
     const c = new THREE.Color(color);
     const n = geometry.attributes.position.count;
     const each = (v: number[]) => new THREE.Float32BufferAttribute(Array.from({ length: n * v.length }, (_, i) => v[i % v.length]), v.length);
     geometry.setAttribute('color', each([c.r, c.g, c.b]));
-    geometry.setAttribute('aFabric', each([f.scale, f.grain, f.rough, kind === 'cuero' ? 1 : 0]));
+    geometry.setAttribute('aFabric', each([f.scale, f.grain, f.rough, pattern === 'rayas' ? -1 : pattern === 'cuadros' ? -2 : kind === 'cuero' ? 1 : 0]));
   }
   const one = mergeGeometries(parts.map((p) => p.geometry))!;
   for (const p of parts) p.geometry.dispose();

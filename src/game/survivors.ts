@@ -34,13 +34,13 @@ export interface Survivor {
   perk: string;
 }
 
-const person = (id: string, body: 'm' | 'f', profile: Parameters<typeof look>[2], outfit: Parameters<typeof look>[3]) =>
-  look(id, body, { eyeColor: '#3a2616', ...profile }, outfit, { infected: false });
+const person = (id: string, body: 'm' | 'f', profile: Parameters<typeof look>[2], outfit: Parameters<typeof look>[3], own: Parameters<typeof look>[4] = {}) =>
+  look(id, body, { eyeColor: '#3a2616', ...profile }, outfit, { infected: false, ...own });
 
 export const SURVIVORS: Survivor[] = [
   {
     id: 'rosa', name: 'Rosa Elvira', trade: 'Enfermera', district: 'centro',
-    look: person('rosa', 'f', { skinTone: '#8f5a38', hairStyle: 'recogido_alto', hairColor: '#1b1411', heightCm: 164 }, { top: 'manga_larga', topColor: '#5f9a94', legsColor: '#37585a', shoes: 'tenis', shoesColor: '#d8d4c8' }),
+    look: person('rosa', 'f', { skinTone: '#8f5a38', hairStyle: 'recogido_alto', hairColor: '#1b1411', heightCm: 164 }, { top: 'manga_larga', topColor: '#5f9a94', legsColor: '#37585a', shoes: 'tenis', shoesColor: '#d8d4c8' }, { age: 0.35, face: { cheek: 0.4, nose: 0.4 } }),
     at: { x: 35, y: 0.7, z: 64.6, yaw: -1.57 }, home: { x: 8.9, z: 24.6, yaw: -1.57 },
     errand: { kind: 'traer', what: 'el maletín de curaciones', at: { x: 61, y: 0, z: 62 } },
     task: 'Traer el maletín de curaciones del Teatro Colón',
@@ -52,7 +52,7 @@ export const SURVIVORS: Survivor[] = [
   },
   {
     id: 'abelardo', name: 'Don Abelardo', trade: 'Maestro de obra', district: 'centro',
-    look: person('abelardo', 'm', { skinTone: '#9c6743', hairStyle: 'corto_tactico', hairColor: '#8f8a82', build: 'robusta', faceShape: 'cuadrada', heightCm: 168 }, { topColor: '#a8632c', outer: 'chaleco', outerColor: '#b8912c', legsColor: '#3b4350', hat: 'gorra', hatColor: '#c8a13a' }),
+    look: person('abelardo', 'm', { skinTone: '#9c6743', hairStyle: 'corto_tactico', hairColor: '#8f8a82', build: 'robusta', faceShape: 'cuadrada', heightCm: 168 }, { topColor: '#a8632c', outer: 'chaleco', outerColor: '#b8912c', legsColor: '#3b4350', hat: 'ninguno' }, { helmet: '#d8a62a', beard: 0.8, age: 1, face: { nose: 0.9, brow: 0.4 } }),
     at: { x: -54, z: 20, yaw: -1.57 }, home: { x: -5.4, z: 15, yaw: 1.2 },
     errand: { kind: 'llevar', cost: { wood: 10, scrap: 8 } },
     task: 'Llevarle 10 de madera y 8 de chatarra',
@@ -64,7 +64,7 @@ export const SURVIVORS: Survivor[] = [
   },
   {
     id: 'yuli', name: 'Yuli Marcela', trade: 'Cocinera', district: 'chapinero',
-    look: person('yuli', 'f', { skinTone: '#b07d57', hairStyle: 'largo_lacio', hairColor: '#2c1a12', heightCm: 160 }, { topColor: '#a33b46', legsColor: '#33384a', shoes: 'tenis', shoesColor: '#6a5a4a' }),
+    look: person('yuli', 'f', { skinTone: '#b07d57', hairStyle: 'largo_lacio', hairColor: '#2c1a12', heightCm: 160 }, { topColor: '#a33b46', legsColor: '#33384a', shoes: 'tenis', shoesColor: '#6a5a4a' }, { pattern: 'rayas', face: { jaw: -0.5, nose: -0.3 } }),
     at: { x: -43, z: -14, yaw: -0.6 }, home: { x: 8.6, z: 28.9, yaw: 3.1 },
     errand: { kind: 'limpiar', where: 'las Galerías', foes: [['errante', -55, 3], ['errante', -59, 8], ['chasqueador', -52.6, 9], ['errante', -57, -3]] },
     task: 'Sacar a los infectados de las Galerías',
@@ -76,7 +76,7 @@ export const SURVIVORS: Survivor[] = [
   },
   {
     id: 'tomas', name: 'Tomás', trade: 'Radioaficionado', district: 'chapinero',
-    look: person('tomas', 'm', { skinTone: '#c0906a', hairStyle: 'corto_tactico', hairColor: '#2a1a10', build: 'delgada', heightCm: 176 }, { top: 'manga_larga', topColor: '#c9b98a', outer: 'chaqueta', outerColor: '#3f5470', legsColor: '#2b2e34', shoes: 'tenis' }),
+    look: person('tomas', 'm', { skinTone: '#c0906a', hairStyle: 'corto_tactico', hairColor: '#2a1a10', build: 'delgada', heightCm: 176 }, { top: 'manga_larga', topColor: '#c9b98a', outer: 'chaqueta', outerColor: '#3f5470', legsColor: '#2b2e34', shoes: 'tenis' }, { beard: 0.45, face: { nose: 0.8, long: 0.5 } }),
     at: { x: 54, z: 24, yaw: 2.6 }, home: { x: -3.4, z: 24.2, yaw: 3.1 },
     errand: { kind: 'traer', what: 'las válvulas de radio', at: { x: 58.4, y: 6.4, z: -27 } },
     task: 'Bajar las válvulas de radio del tercer piso del Edificio Calle 60',
@@ -88,7 +88,7 @@ export const SURVIVORS: Survivor[] = [
   },
   {
     id: 'hernan', name: 'Hernán Pulido', trade: 'Guardabosques', district: 'monserrate',
-    look: person('hernan', 'm', { skinTone: '#a56f4a', hairStyle: 'corto_tactico', hairColor: '#4a4038', build: 'atletica', heightCm: 180 }, { top: 'manga_larga', topColor: '#6d6a44', legsColor: '#4a4733', hat: 'gorra', hatColor: '#3f4a30' }),
+    look: person('hernan', 'm', { skinTone: '#a56f4a', hairStyle: 'corto_tactico', hairColor: '#4a4038', build: 'atletica', heightCm: 180 }, { top: 'manga_larga', topColor: '#6d6a44', legsColor: '#4a4733', hat: 'gorra', hatColor: '#3f4a30' }, { beard: 1, age: 0.7, face: { jaw: 0.4, nose: 0.5 } }),
     at: { x: -52, z: 52.6, yaw: 1.57 }, home: { x: 4, z: 14.8, yaw: -2.6 },
     errand: { kind: 'traer', what: 'el arco del abuelo', at: { x: -52, y: 12, z: -56 } },
     task: 'Traer el arco que quedó en la Ermita del bosque',
@@ -100,7 +100,7 @@ export const SURVIVORS: Survivor[] = [
   },
   {
     id: 'blanca', name: 'Doña Blanca', trade: 'Artesana', district: 'monserrate',
-    look: person('blanca', 'f', { skinTone: '#9a6544', hairStyle: 'recogido_alto', hairColor: '#a7a199', build: 'robusta', faceShape: 'redonda', heightCm: 156 }, { top: 'manga_larga', topColor: '#7a2f3a', outer: 'chaqueta', outerColor: '#8a7a5a', legsColor: '#3a2f38' }),
+    look: person('blanca', 'f', { skinTone: '#9a6544', hairStyle: 'recogido_alto', hairColor: '#a7a199', build: 'robusta', faceShape: 'redonda', heightCm: 156 }, { top: 'manga_larga', topColor: '#7a2f3a', outer: 'chaqueta', outerColor: '#8a7a5a', legsColor: '#3a2f38' }, { age: 1, pattern: 'rayas', face: { cheek: 0.6, nose: 0.5 } }),
     at: { x: -12.4, y: 12, z: -33.6, yaw: 1.57 }, home: { x: 3.4, z: 24.2, yaw: 3.1 },
     errand: { kind: 'limpiar', where: 'el mercado', foes: [['saqueador', -3, -82], ['saqueador', 9, -77], ['saqueador', 17, -81], ['errante', -16, -77]] },
     task: 'Echar a los saqueadores del mercado de artesanías',
