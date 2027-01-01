@@ -239,7 +239,7 @@ test('hacha, ballesta, spore bomb crafting, Bogotá notes, ziplines, and new zon
   assert.equal(boltCraft.ok, true);
   assert.ok(boltCraft.inventory.crossbowBolts > inv.crossbowBolts);
 
-  assert.equal(STORY_NOTES.length, 21);
+  assert.equal(STORY_NOTES.length, 26);
   assert.ok(ZIPLINES.length >= 1 && ZIPLINES[0].startY > ZIPLINES[0].endY);
   assert.equal(getZoneName(31, -1, 0), 'Parque Santander Inundado');
   assert.equal(getZoneName(10.6, -15, 2.8), 'Azoteas de la Séptima');

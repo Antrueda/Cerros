@@ -21,7 +21,7 @@ export interface Outfit {
   topColor: string;
   outer: 'ninguna' | 'chaqueta' | 'chaleco';
   outerColor: string;
-  legs: 'pantalon' | 'bermuda';
+  legs: 'pantalon' | 'bermuda' | 'obra';
   legsColor: string;
   shoes: 'botas' | 'tenis';
   shoesColor: string;
@@ -30,7 +30,7 @@ export interface Outfit {
 }
 
 /** Prendas con una versión mejorada escondida en la ciudad. */
-export type GarmentId = 'camiseta' | 'manga_larga' | 'chaqueta' | 'chaleco' | 'pantalon' | 'bermuda' | 'botas' | 'tenis' | 'gorra';
+export type GarmentId = 'camiseta' | 'manga_larga' | 'chaqueta' | 'chaleco' | 'pantalon' | 'bermuda' | 'obra' | 'botas' | 'tenis' | 'gorra';
 
 export interface CharacterProfile {
   name: string;
@@ -175,7 +175,7 @@ export interface CraftingRecipe {
   cost: Partial<Record<ResourceId, number>>;
 }
 
-export type EnemyType = 'errante' | 'chasqueador' | 'bruto' | 'saqueador' | 'jefe';
+export type EnemyType = 'errante' | 'chasqueador' | 'bruto' | 'saqueador' | 'jefe' | 'trepador';
 
 export type EnemyAIState = 'patrol' | 'investigate' | 'chase' | 'windup' | 'attack' | 'recover' | 'stagger' | 'dead';
 

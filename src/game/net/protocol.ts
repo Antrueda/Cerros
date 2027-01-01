@@ -39,7 +39,7 @@ export interface MateSnap {
 }
 
 export const STATES: EnemyAIState[] = ['patrol', 'investigate', 'chase', 'windup', 'attack', 'recover', 'stagger', 'dead'];
-export const KINDS: EnemyType[] = ['errante', 'chasqueador', 'bruto', 'saqueador', 'jefe'];
+export const KINDS: EnemyType[] = ['errante', 'chasqueador', 'bruto', 'saqueador', 'jefe', 'trepador'];
 /** Banderas de una fila. */
 export const FLAG = { wave: 1, disarmed: 2, dazed: 4, onGuest: 8 };
 
@@ -123,6 +123,8 @@ export type CoopEvent =
   | { t: 'go'; to: DistrictId }
   | { t: 'travel'; to: DistrictId }
   | { t: 'board'; line: string }
+  /** Arrancó el motor que tarda en tomar fuerza. */
+  | { t: 'hold'; i: number }
   | { t: 'revive' }
   | { t: 'lost' }
   | { t: 'over'; victory: boolean }

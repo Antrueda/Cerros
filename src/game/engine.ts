@@ -135,6 +135,7 @@ import { Blood } from './blood';
 import { pickFall, type Fall } from './falls';
 import { DODGES, FINISHERS, finisherSecs, isBlade, pickDodge, pickShamble, PUNCHES, swingContact, swingPose, SWINGS, type DodgeKind, type Finisher, type Shamble, type Swing } from './combat';
 import { People } from './people';
+import { LEAP_WARNING, leapAt, planLeap, type Leap } from './trepador';
 import { cableRuns, cacheKnown, CLUES, cornerObstacles, goalsFor, helped, isProgress, MISSION_PH, missionObstacles, MISSIONS, nextGoal, payErrand, pointId, SURVIVORS, type PersonId, type Survivor } from './survivors';
 import { wetGround, type WetGround } from './wetGround';
 import { AutoQuality, JUDGE_EVERY, liveQuality, QUALITY, QUALITY_LEVELS, type QualityChoice, type QualityLevel } from './quality';
@@ -192,7 +193,7 @@ const DOWN = { wait: 30, help: 2.6, hp: 0.4, near: 2 };
 /** Lo señalado se ve este tiempo (s). */
 const POINT_SECS = 7;
 /** Pantallas de la partida: con alguien más, el juego sigue corriendo en todas. */
-const FOE_NAMES: Record<EnemyType, string> = { errante: 'Errante', chasqueador: 'Chasqueador', bruto: 'Bruto', saqueador: 'Saqueador', jefe: 'Jefe' };
+const FOE_NAMES: Record<EnemyType, string> = { errante: 'Errante', chasqueador: 'Chasqueador', bruto: 'Bruto', saqueador: 'Saqueador', jefe: 'Jefe', trepador: 'Trepador' };
 const IN_GAME: GameScreen[] = ['playing', 'crafting', 'skills', 'journal', 'wardrobe', 'paused'];
 /** Lo que dura un tropezón (s). */
 const TRIP = 0.8;
@@ -225,6 +226,8 @@ interface Prey {
 }
 
 interface EnemyEntity {
+  /** Trepador: el salto que avisa o que ya va en el aire. */
+  leap?: Leap | null;
   id: number;
   prey: Prey;
   /** Hasta cuándo no cambia de presa. */
@@ -662,6 +665,10 @@ export class CerrosGameEngine {
   /** Se está en la partida de otro. */
   private guest = false;
   private run = 0;
+  /** Motor que está tomando fuerza: cuál, cuánto le falta y cuándo llegan más. */
+  private hold: { i: number; left: number; next: number } | null = null;
+  /** Trampas que se dispararon; Wílmer las rearma tras la oleada. */
+  private sprung: Vec3[] = [];
   /** Cuándo mandar el personaje propio; 0 si no hace falta. */
   private greetAt = 0;
   private astray = 0;
@@ -1166,6 +1173,7 @@ export class CerrosGameEngine {
     this.bandageUntil = 0;
     this.activeZipline = null;
     this.cabinUp = {};
+    this.hold = null;
 
     this.unsettle();
     this.refuge?.dispose();
@@ -2602,6 +2610,8 @@ export class CerrosGameEngine {
     this.fireZones = [];
     for (const t of this.traps) this.scene.remove(t.mesh);
     this.traps = [];
+    this.sprung = [];
+    this.hold = null;
     for (const b of this.placedBarricades) this.scene.remove(b.mesh);
     this.placedBarricades = [];
     for (const tur of this.placedTurrets) this.scene.remove(tur.mesh);
@@ -2725,17 +2735,51 @@ export class CerrosGameEngine {
       }
     }
     const m = MISSIONS[d];
-    const i = m.points.findIndex((p, k) => !this.collected.has(pointId(d, k)) && near(p, 2.2));
+    const i = m.points.findIndex((p, k) => !this.collected.has(pointId(d, k)) && this.hold?.i !== k && near(p, 2.2));
     return i < 0 ? null : { prompt: `[E] ${m.verb}`, use: () => this.usePoint(i) };
   }
 
+  private startHold(i: number) {
+    const secs = MISSIONS[this.district.id].points[i]?.hold;
+    if (!secs || this.hold) return;
+    this.hold = { i, left: secs, next: 14 };
+    this.pointRings(i);
+    this.showBanner('El motor toma fuerza y se oye en toda la loma: aguanten un minuto cerca');
+  }
+
+  /** El motor solo avanza con alguien al lado; el ruido trae gente por tandas. */
+  private updateHold(dt: number) {
+    const h = this.hold;
+    if (!h) return;
+    const p = MISSIONS[this.district.id].points[h.i];
+    if (!p || this.collected.has(pointId(this.district.id, h.i))) { this.hold = null; return; }
+    const near = (q: Vec3) => Math.hypot(q.x - p.x, q.z - p.z) < 16 && Math.abs(q.y - (p.y ?? 0)) < 5;
+    if (!near({ x: this.px, y: this.py, z: this.pz }) && !(this.mateHere && near(this.mate!.now!))) return;
+    h.left = Math.max(0, h.left - dt);
+    if (this.guest) return;
+    if ((h.next -= dt) <= 0 && h.left > 6) {
+      h.next = 14;
+      gameAudio.electricZap();
+      for (const [type, x, z] of p.foes) this.spawnEnemy(type, x, z, false);
+      this.alertByNoise(p.x, p.z, 34);
+    }
+    if (h.left > 0) return;
+    this.hold = null;
+    this.finishPoint(h.i);
+  }
+
   private usePoint(i: number) {
+    const p = MISSIONS[this.district.id].points[i];
+    this.reachFor(p.x, (p.y ?? 0) + (MISSIONS[this.district.id].kind === 'campana' ? 1.55 : 0.9), p.z);
+    if (!p.hold) { this.pointRings(i); this.finishPoint(i); return; }
+    this.send({ t: 'hold', i });
+    this.startHold(i);
+  }
+
+  private finishPoint(i: number) {
     const d = this.district.id;
     const m = MISSIONS[d];
-    const p = m.points[i];
     this.mark(pointId(d, i));
-    this.pointRings(i);
-    this.reachFor(p.x, (p.y ?? 0) + (m.kind === 'campana' ? 1.55 : 0.9), p.z);
     const count = m.points.filter((_, k) => this.collected.has(pointId(d, k))).length;
     if (count < m.points.length) {
       this.showBanner(`${m.title}: ${count} de ${m.points.length} · ¡Te oyeron!`);
@@ -2799,6 +2843,7 @@ export class CerrosGameEngine {
   }
 
   private updatePeople(dt: number) {
+    this.updateHold(dt);
     if (this.talk && (this.talk.left -= dt) <= 0) this.talk = null;
     this.people.update(dt, this.simTime, this.px, this.pz, this.collected, {
       zones: this.shelter.zones,
@@ -2830,6 +2875,7 @@ export class CerrosGameEngine {
     if (this.benchGoal && Math.hypot(this.benchGoal.x - this.px, this.benchGoal.z - this.pz) < 2.8) this.benchGoal = null;
     const g = this.benchGoal ? { ...this.benchGoal, kind: 'mesa' as const, label: 'Mesa de trabajo' } : nextGoal(goalsFor(this.district.id, this.collected, this.foundNotes, this.district.loot), this.px, this.pz);
     if (!g) return null;
+    if (this.hold) Object.assign(g, MISSIONS[this.district.id].points[this.hold.i], { kind: 'mision', label: `Aguanta junto al motor · ${Math.ceil(this.hold.left)} s` });
     // Al limpiar un lugar, la meta es el infectado del encargo que quede más cerca.
     const foe = g.kind === 'encargo' && this.enemies.filter((e) => e.errand && e.state !== 'dead').sort((a, b) => Math.hypot(a.x - this.px, a.z - this.pz) - Math.hypot(b.x - this.px, b.z - this.pz))[0];
     if (foe && g.label === SURVIVORS.find((s) => s.id === foe.errand)!.task) { g.x = foe.x; g.y = foe.y; g.z = foe.z; }
@@ -2866,7 +2912,9 @@ export class CerrosGameEngine {
             ? { hp: 115, posture: 95, speed: 5.2, dmg: 24 }
             : type === 'bruto'
               ? { hp: 240, posture: 165, speed: 3.3, dmg: 30 }
-              : { hp: 88, posture: 80, speed: 3.9, dmg: 18 };
+              : type === 'trepador'
+                ? { hp: 50, posture: 45, speed: 5.4, dmg: 16 }
+                : { hp: 88, posture: 80, speed: 3.9, dmg: 18 };
     if (type === 'jefe') {
       gameAudio.bossRoar();
       this.showBanner(`¡${this.activeBossName.toUpperCase()} ha aparecido!`);
@@ -2969,7 +3017,7 @@ export class CerrosGameEngine {
       edge: { x: vt.edgeX, y: vt.edgeY, z: vt.edgeZ },
       over: vt.landY < vt.edgeY,
     };
-    this.vaultDur = moveDuration(this.vaultMove) / pace;
+    this.vaultDur = moveDuration(this.vaultMove) / pace / (this.perk('obra') ? 1.25 : 1);
     this.vaultTimer = this.vaultDur;
     this.vy = 0;
     this.syncWeaponVisibility();
@@ -3872,7 +3920,7 @@ export class CerrosGameEngine {
   private bounty(e: EnemyEntity, isStealth: boolean, isCrit: boolean) {
       this.kills += 1;
       const pts =
-        e.type === 'jefe' ? 850 : e.type === 'bruto' ? 220 : e.type === 'chasqueador' ? 140 : e.type === 'saqueador' ? 130 : 80;
+        e.type === 'jefe' ? 850 : e.type === 'bruto' ? 220 : e.type === 'chasqueador' ? 140 : e.type === 'saqueador' ? 130 : e.type === 'trepador' ? 120 : 80;
       this.score += pts + (isStealth ? 50 : 0) + (isCrit ? 25 : 0);
       if (e.type === 'jefe') {
         this.skillPoints += 2;
@@ -4554,7 +4602,7 @@ export class CerrosGameEngine {
       if (moving && this.act?.kind === 'reparar') this.dropAct();
       const wantSprint = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.virtualSprint) && moving && !this.isCrouching && !this.isAiming && !this.isGuarding && this.act?.kind !== 'curar' && this.stamina > 8;
       this.isSprinting = wantSprint;
-      if (wantSprint) this.stamina = Math.max(0, this.stamina - (this.perk('bermuda') ? 18.7 : 22) * dt);
+      if (wantSprint) this.stamina = Math.max(0, this.stamina - (this.perk('bermuda') ? 18.7 : 22) * (helped(this.collected, 'luzdary') ? 0.85 : 1) * dt);
       else this.stamina = Math.min(this.staminaCap(), this.stamina + (this.perk('camiseta') ? 23 : 20) * mods.staminaRegenMult * dt);
 
       const baseSpeed = this.listenMode ? 2.6 : this.act?.kind === 'curar' ? 3 : this.act?.kind === 'recoger' ? 3.4 : this.isGuarding ? 3.2 : this.isCrouching ? 3.6 : wantSprint ? 8.4 : this.isAiming ? 3.8 : 5.7;
@@ -4840,7 +4888,7 @@ export class CerrosGameEngine {
           this.shelter.integrity = Math.min(this.shelter.maxIntegrity, this.shelter.integrity + Math.round(this.shelter.maxIntegrity * 0.3));
           if (fallen) { this.shelter.gateShut = false; this.rebuildActiveObstacles(); }
         }
-        const help = SURVIVORS.filter((s) => ['rosa', 'hernan', 'abelardo'].includes(s.id) && helped(this.collected, s.id)).map((s) => s.name);
+        const help = SURVIVORS.filter((s) => ['rosa', 'hernan', 'abelardo', 'wilmer'].includes(s.id) && helped(this.collected, s.id)).map((s) => s.name);
         this.score += Math.round(200 * DIFFICULTY_META[this.difficulty].scoreMult);
         this.saveGameState();
         this.showBanner(`Oleada superada · Partida guardada (Oleada ${this.wave})${this.hasZone('huerta') ? ' · Huerta: +2 hierbas, +1 vendaje' : ''}${help.length ? ` · Ayudaron: ${help.join(', ')}` : ''}`);
@@ -4893,7 +4941,7 @@ export class CerrosGameEngine {
       if (nearest) {
         tur.head.rotation.y = Math.atan2(tur.x - nearest.x, tur.z - nearest.z);
         if (tur.cooldown <= 0) {
-          tur.cooldown = 0.85;
+          tur.cooldown = helped(this.collected, 'wilmer') ? 0.65 : 0.85;
           const engMult = this.unlockedSkills.includes('eng_shelter') ? 1.35 : 1.0;
           this.worldHurt(nearest, Math.round(24 * engMult), false);
           gameAudio.gunshot('pistol');
@@ -4941,6 +4989,8 @@ export class CerrosGameEngine {
       this.inventory.herbs += 2;
       this.inventory.bandages += 1;
     }
+    if (helped(this.collected, 'wilmer') && !this.guest) for (const at of this.sprung) this.putBuild({ kind: 'trap', ...at }, false, true);
+    this.sprung = [];
     if (helped(this.collected, 'rosa')) this.inventory.bandages += 2;
     if (helped(this.collected, 'hernan')) { this.inventory.arrows += 4; this.inventory.wood += 2; }
   }
@@ -5235,7 +5285,8 @@ export class CerrosGameEngine {
     const armed = e.type === 'saqueador' && !e.disarmed;
     const windup = e.type === 'jefe' ? 0.72 : e.type === 'bruto' ? 0.65 : 0.44;
     // Un solo gesto repartido entre aviso, golpe y recuperación: el impacto cae al final del aviso.
-    const melee = armed ? null
+    const flying = Boolean(e.leap) && e.state === 'attack';
+    const melee = armed || (e.leap && e.state !== 'recover') ? null
       : this.grabEnemy === e || (this.mateHere && this.mate!.now!.grab === e.id) ? 0.42 + 0.06 * Math.sin(this.simTime * 14)
       : e.state === 'windup' ? 0.45 * (1 - Math.max(0, e.stateTimer) / windup)
         : e.state === 'attack' ? 0.45 + 0.15 * (1 - Math.max(0, e.stateTimer) / (e.type === 'bruto' ? 0.48 : 0.2))
@@ -5271,6 +5322,10 @@ export class CerrosGameEngine {
       shamble: e.type !== 'saqueador' && flat < 25 ? e.shamble : undefined,
       stumble: e.trip > 0 && e.state !== 'dead' ? 1 - e.trip / TRIP : null,
       vault: e.climb ?? null,
+      windup: Boolean(e.leap) && e.state === 'windup',
+      crouching: Boolean(e.leap) && e.state === 'windup',
+      grounded: !flying,
+      air: flying ? { vy: 9 * (e.stateTimer / e.leap!.secs - 0.5), run: true, ledge: null } : null,
       stagger: e.state === 'stagger' && e.dazed ? 0.42 + 0.08 * Math.sin(this.simTime * 5) : null,
       recoil: e.state === 'stagger' && !e.dazed ? 1 - Math.min(1, Math.max(0, e.stateTimer) / 0.42) : null,
       gunRaised: raised,
@@ -5611,6 +5666,7 @@ export class CerrosGameEngine {
           t.triggered = true;
           this.scene.remove(t.mesh);
           this.traps.splice(i, 1);
+          this.sprung.push({ x: t.x, y: t.y, z: t.z });
           this.worldHurt(e, 95, false, true, 'TRAMPA');
           if (e.hp > 0) {
             e.state = 'stagger';
@@ -5747,6 +5803,7 @@ export class CerrosGameEngine {
       }
 
       const distGate = Math.hypot(e.x - SHELTER_GATE.x, e.z - SHELTER_GATE.z);
+      if (e.state !== 'windup' && e.state !== 'attack') e.leap = null;
       const floodSlow = this.district.id === 'centro' && distGate < 9 ? 1 - 0.1 * this.shelter.floodlightLevel : 1.0;
 
       if (e.state === 'stagger') {
@@ -5773,7 +5830,12 @@ export class CerrosGameEngine {
       } else if (e.state === 'windup') {
         e.stateTimer -= dt;
         this.telegraph(e, distP);
-        if (e.stateTimer <= 0) {
+        if (e.stateTimer <= 0 && e.leap) {
+          e.rig.telegraphMesh.visible = false;
+          e.state = 'attack';
+          e.stateTimer = e.leap.secs;
+          e.leap.from = { x: e.x, y: e.y, z: e.z };
+        } else if (e.stateTimer <= 0) {
           e.rig.telegraphMesh.visible = false;
           if (e.rig.laserLine) e.rig.laserLine.visible = false;
           e.state = 'attack';
@@ -5795,6 +5857,13 @@ export class CerrosGameEngine {
         }
       } else if (e.state === 'attack') {
         e.stateTimer -= dt;
+        if (e.leap) {
+          Object.assign(e, leapAt(e.leap, 1 - Math.max(0, e.stateTimer) / e.leap.secs));
+          if (e.stateTimer <= 0) {
+            for (const p of this.preys) if (Math.hypot(p.x - e.x, p.z - e.z) < 1.7 && this.canStrike(e, p)) this.assault(e, 'embiste', p);
+            gameAudio.bodyFall(false);
+          }
+        }
         if (e.type === 'bruto') {
           const res = resolveCircleAABB(e.x + e.chargeVx * dt, e.z + e.chargeVz * dt, e.y, 0.58, this.activeObstacles);
           e.x = res.x;
@@ -5808,7 +5877,7 @@ export class CerrosGameEngine {
         if (e.stateTimer <= 0) {
           e.state = 'recover';
           e.stateTimer = 0.45;
-          e.attackCooldown = e.type === 'saqueador' ? 1.65 : e.type === 'bruto' ? 1.9 : 1.05;
+          e.attackCooldown = e.type === 'saqueador' ? 1.65 : e.type === 'bruto' ? 1.9 : e.leap ? 1.7 : 1.05;
           e.hasToken = false;
         }
       } else if (e.state === 'recover') {
@@ -5837,12 +5906,28 @@ export class CerrosGameEngine {
         // De cerca hay que poder tocarte, y el bruto necesita pista libre para embestir.
         const outOfReach = !targetShelter && (e.type !== 'saqueador' || e.disarmed) &&
           (Boolean(e.climb) || !this.canStrike(e) || (e.type === 'bruto' && distP > 2.2 && !this.nav.clear(e.x, e.z, prey.x, prey.z)));
-        if ((e.type === 'saqueador' && !targetShelter ? distP : d) > attackRange || raiderBlind || (outOfReach && d > 0.9)) {
+        const rise = Math.abs(prey.y - e.y);
+        if (e.type === 'trepador' && !targetShelter && e.attackCooldown <= 0 && e.trip <= 0 && !e.climb && distP < 24 && (rise > 1.2 || (distP > 3 && distP < 8))) {
+          e.leap = planLeap(e, prey, this.activeObstacles);
+          e.attackCooldown = 0.5;
+          if (e.leap) {
+            faceYaw = Math.atan2(e.leap.to.x - e.x, e.leap.to.z - e.z);
+            e.state = 'windup';
+            e.stateTimer = LEAP_WARNING;
+            gameAudio.enemyAlert('trepador');
+          }
+        }
+        if (e.leap) {
+          // Ya se agachó: no da un paso más.
+        } else if ((e.type === 'saqueador' && !targetShelter ? distP : d) > attackRange || raiderBlind || (outOfReach && d > 0.9)) {
           if (e.trip <= 0 && e.type !== 'saqueador' && (e.tripIn -= dt) < 0 && !e.climb && distP > 3.2) this.tripUp(e);
           const spd = e.speed * e.shamble.pace * floodSlow * stairPace(e.track.slope) * (e.trip > 0 ? 0.35 : 1);
           const res = this.walkStep(e, { x: tx, y: targetShelter ? 0 : prey.y, z: tz }, targetShelter ? 'porton' : prey.mate ? 'socio' : 'jugador', spd * dt, e.type === 'jefe' ? 0.68 : 0.45);
-          e.x = res.x;
-          e.z = res.z;
+          // El vigía no se baja de su techo por perseguir a nadie.
+          if (e.type !== 'saqueador' || e.y - floorUnder(res.x, res.z, e.y + 0.4, this.activeObstacles) < 1.2) {
+            e.x = res.x;
+            e.z = res.z;
+          }
           if (!res.direct) faceYaw = res.yaw;
           e.walkPhase += dt * (e.type === 'chasqueador' ? 11 : 8);
         } else if (e.attackCooldown <= 0 && !outOfReach && (e.hasToken || acquireAttackToken(activeTokens, 3))) {
@@ -5858,7 +5943,7 @@ export class CerrosGameEngine {
         e.yaw += turn * Math.min(1, dt * 12);
       }
 
-      this.settleEnemy(e, dt);
+      if (!(e.leap && e.state === 'attack')) this.settleEnemy(e, dt);
       e.rig.root.position.set(e.x, e.y, e.z);
       e.rig.root.rotation.y = e.yaw;
       if (e.avatar) {
@@ -6363,7 +6448,7 @@ export class CerrosGameEngine {
     return [
       e.id, KINDS.indexOf(e.type), e.x, e.y, e.z, e.yaw, STATES.indexOf(e.state), Math.max(0, e.stateTimer), e.hp, e.maxHp, e.posture, e.alert,
       (e.fromWave ? FLAG.wave : 0) | (e.disarmed ? FLAG.disarmed : 0) | (e.dazed ? FLAG.dazed : 0) | (e.prey.mate ? FLAG.onGuest : 0),
-      Math.max(0, e.trip), e.errand ?? 0, (dead ? e.fall : e.climb) ?? 0,
+      Math.max(0, e.trip), e.errand ?? 0, (dead ? e.fall : e.leap ?? e.climb) ?? 0,
     ];
   }
 
@@ -6524,7 +6609,10 @@ export class CerrosGameEngine {
       e.errand = (errand || undefined) as PersonId | undefined;
       e.prey = flags & FLAG.onGuest ? this.me : this.other;
       e.trip = trip;
-      e.climb = state === 'dead' ? null : (extra as EnemyEntity['climb']) || null;
+      const leap = state !== 'dead' && extra && typeof (extra as Leap).secs === 'number' ? (extra as Leap) : null;
+      if (leap && !e.leap && Math.hypot(x - this.px, z - this.pz) < 45) gameAudio.enemyAlert('trepador');
+      e.leap = leap;
+      e.climb = state === 'dead' || leap ? null : (extra as EnemyEntity['climb']) || null;
       if (state === 'dead') {
         this.fell(e);
         if (extra) e.fall = extra as Fall;
@@ -6730,7 +6818,7 @@ export class CerrosGameEngine {
       }
       const d = this.district.id;
       const i = MISSIONS[d].points.findIndex((_, k) => pointId(d, k) === id);
-      if (i >= 0) this.pointRings(i);
+      if (i >= 0 && !MISSIONS[d].points[i].hold) this.pointRings(i);
       if (id === `mis_${d}`) {
         this.skillPoints += MISSION_PH;
         gameAudio.radioChime();
@@ -6818,6 +6906,7 @@ export class CerrosGameEngine {
         else this.showBanner(`${name} quiere ir a ${way.label}: acércate al paso`);
         return;
       }
+      case 'hold': this.startHold(ev.i); return;
       case 'board': {
         const line = this.district.ziplines.find((z) => z.id === ev.line && z.cabin);
         if (!line) return;

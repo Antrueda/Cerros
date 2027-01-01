@@ -126,7 +126,11 @@ export const BOLIVAR_OBSTACLES: BoxObstacle[] = [
   // === LAS ESCALERAS ===
   ...lodge('casa', [-7, 2, -14, -6], ESCALERAS, ROOM, [['s', -4, -1.2], ['e', -11.4, -9]]),
   { id: 'mueble_casa', x: -5.2, z: -12.4, w: 2.2, d: 1.1, y: ESCALERAS, h: 0.85, kind: 'crate', vaultable: true },
-  ...([[13, 19], [24, 30], [31.6, 38], [39.6, 44], [52, 58]] as Array<[number, number]>).map(([a, b], i) => house(`e${i}`, a, b, -12, -5.6, ESCALERAS)),
+  ...([[13, 19], [24, 30], [39.6, 44], [52, 58]] as Array<[number, number]>).map(([a, b], i) => house(`e${i}`, a, b, -12, -5.6, ESCALERAS)),
+  // La casa sin puerta ni plancha: se entra por el techo de al lado y se sale trepando la caja.
+  house('rojas_n', 31.6, 38, -12, -11.2, ESCALERAS), house('rojas_s', 31.6, 38, -6.4, -5.6, ESCALERAS),
+  house('rojas_w', 31.6, 32.4, -11.2, -6.4, ESCALERAS), house('rojas_e', 37.2, 38, -11.2, -6.4, ESCALERAS),
+  crate('rojas_caja', 33.3, -10.3, ESCALERAS),
   ...up(ESCALERAS, [
     car('esc_moto', 'moto', 10.4, -4, 1, '#4b5c49'),
     { id: 'esc_valla_1', x: 21.4, z: -9, w: 3.2, d: 0.9, h: 1.05, kind: 'barrier', vaultable: true },
@@ -209,21 +213,26 @@ export const BOLIVAR_LOOT: LootNodeSeed[] = [
   { id: 'cbo_casa', x: 0.6, z: -12.6, y: ESCALERAS, items: { cloth: 2, herbs: 2, alcohol: 1 } },
   { id: 'cbo_techo_paraiso', x: -38, z: -40, y: PARAISO + STEP, items: { arrows: 4, scrap: 2 } },
   { id: 'cbo_paraiso', x: 46, z: -31, y: PARAISO, items: { wood: 3, shotgunAmmo: 2 } },
+  { id: 'ropa_obra', x: 36, z: -7.8, y: ESCALERAS, rare: true, garment: 'obra', items: {} },
   { id: 'cbo_horno', x: 90.8, z: -19, y: MANITAS, rare: true, items: { gunpowder: 7, shotgunAmmo: 8, scrap: 3 } },
   { id: 'cbo_museo', x: 12, z: -80, y: MIRADOR, items: { cloth: 2, alcohol: 2 } },
   { id: 'cbo_terraza', x: 12, z: -86, y: MUSEUM_ROOF, rare: true, items: { pistolAmmo: 18, shotgunAmmo: 6, arrows: 6, gunpowder: 4 } },
 ];
 
-/** shortcut: primera tanda con los enemigos de siempre; el Trepador y los vigías llegan con la entrega 2. */
 export const BOLIVAR_RESIDENTS: Array<[EnemyType, number, number]> = [
   ['errante', 6, 88], ['errante', 30, 74], ['errante', -34, 80],
-  ['errante', 9, 50], ['errante', 34, 50], ['chasqueador', -4, 52], ['errante', -36, 58],
+  ['errante', -14, 45.4], ['errante', 34, 50], ['chasqueador', -4, 52], ['errante', -20.6, 55], ['chasqueador', -12.6, 54.6],
   ['errante', 16, 29], ['chasqueador', 36, 23], ['errante', 46, 20], ['saqueador', 22, 16],
   ['errante', 21, -2], ['errante', 8, -10], ['chasqueador', -2, -10],
   ['errante', 14, -31], ['errante', 30, -32], ['saqueador', 24, -45],
   ['saqueador', -36, -74], ['saqueador', 2, -80], ['errante', 24, -66], ['chasqueador', 24, -82],
   ['bruto', 84, -15], ['errante', 80, 18],
+  // En los techos: dos vigías que vinieron de afuera y cuatro Trepadores.
+  ['saqueador', -46, 20], ['saqueador', -29, -9.5],
+  ['trepador', -46, -9], ['trepador', 16, -9], ['trepador', 31, -39.6], ['trepador', -46, -40],
 ];
+/** Lo que queda parado sobre una casa: los enemigos de la calle no llegan hasta ahí. */
+export const onRoof = (x: number, z: number) => BOLIVAR_OBSTACLES.some((o) => o.id.startsWith('lote_') && Math.abs(x - o.x) < o.w / 2 && Math.abs(z - o.z) < o.d / 2);
 export const BOLIVAR_CROWD: Array<[EnemyType, number, number]> = [
   ['errante', -6, 30], ['errante', -28, 30], ['chasqueador', 0, 24], ['errante', -20, 31],
   ['errante', -6, -62], ['errante', -28, -61], ['chasqueador', 0, -70], ['errante', -18, -60],

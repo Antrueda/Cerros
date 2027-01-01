@@ -65,6 +65,10 @@ export const ENEMY_LOOKS: Record<EnemyType, NpcLook[]> = {
     look('chasqueador_2', 'f', { build: 'delgada', skinTone: '#5b5643', heightCm: 169 }, { top: 'manga_larga', topColor: '#4d4a40', legsColor: '#2d3138' }, { fungus: 'cara' }),
     look('chasqueador_3', 'm', { build: 'media', skinTone: '#655a47', heightCm: 180 }, { top: 'manga_larga', topColor: '#6a6f62', outer: 'chaqueta', outerColor: '#2b2c30', legsColor: '#2a2a2a' }, { fungus: 'cara' }),
   ],
+  trepador: [
+    look('trepador_1', 'm', { build: 'delgada', skinTone: '#8b8a78', faceShape: 'alargada', hairStyle: 'rapado_militar', heightCm: 166 }, { topColor: '#8c8468', legs: 'bermuda', legsColor: '#2b2d2b', shoes: 'tenis', shoesColor: '#4a4640' }, { face: { cheek: -1, long: 0.9, brow: 0.6 } }),
+    look('trepador_2', 'f', { build: 'delgada', skinTone: '#7f7f70', faceShape: 'alargada', hairStyle: 'largo_lacio', hairColor: '#15110f', heightCm: 162 }, { topColor: '#4b2c2a', legs: 'bermuda', legsColor: '#33363a', shoes: 'tenis', shoesColor: '#3a3632' }, { face: { cheek: -1, long: 0.7 } }),
+  ],
   bruto: [look('bruto', 'm', { build: 'robusta', skinTone: '#4d513f', faceShape: 'cuadrada', heightCm: 180 }, { topColor: '#2f2c27', legsColor: '#2c2a27' }, { fungus: 'cuerpo' })],
   jefe: [look('jefe', 'm', { build: 'robusta', skinTone: '#3c3e31', faceShape: 'cuadrada', heightCm: 180 }, { topColor: '#26211c', legsColor: '#211e1a' }, { fungus: 'jefe' })],
   saqueador: [

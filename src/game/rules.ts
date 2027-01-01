@@ -312,6 +312,65 @@ export const STORY_NOTES: StoryNoteDef[] = [
     z: -52.4,
     y: 12.5,
   },
+  {
+    id: 'note_portal',
+    district: 'bolivar',
+    title: 'Planilla del último turno',
+    author: 'Despachadora Nubia',
+    zone: 'Portal Tunal',
+    date: '9 Ene · Año 3',
+    text: 'Salieron once articulados llenos y volvió uno, vacío. Los de afuera vinieron por el cobre de los motores del cable y los dejaron mudos. El barrio dice que los prende otra vez: primero este, después Manitas y de último el Mirador.',
+    x: 4,
+    z: 90.4,
+  },
+  {
+    id: 'note_techos',
+    district: 'bolivar',
+    title: 'La casa sin puerta',
+    author: 'Maestro Eliécer Rojas',
+    zone: 'Casa de la familia Rojas',
+    date: '12 Ene · Año 3',
+    text: 'Tapié la puerta de la casa de enfrente con mi mejor pantalón de trabajo adentro, el de las rodilleras. Sin plancha todavía, así que se entra por arriba, desde el techo del vecino. Con ese pantalón levanté media cuadra.',
+    x: -1,
+    z: -7.4,
+    y: 10.5,
+  },
+  {
+    id: 'note_ladrillera',
+    district: 'bolivar',
+    title: 'Cuentas del horno',
+    author: 'Cooperativa de La Ladrillera',
+    zone: 'SuperCADE Manitas',
+    date: '15 Ene · Año 3',
+    text: 'El horno ya no quema ladrillo. Ahí guardamos la pólvora de la cantera y los cartuchos, al fondo, donde no llega la humedad. Cuidado: algo muy grande se metió a dormir adentro.',
+    x: 30,
+    z: 26.4,
+    y: 7,
+  },
+  {
+    id: 'note_mirador',
+    district: 'bolivar',
+    title: 'Guion de la visita',
+    author: 'Guía del museo, Yeimy',
+    zone: 'Museo de la Ciudad Autoconstruida',
+    date: '20 Ene · Año 3',
+    text: 'Esta sala cuenta cómo la gente hizo su barrio a mano, casa por casa. Si vuelve alguien, que siga la visita en la terraza: debajo del domo dejamos la munición de la guardia, para quien cuide la loma.',
+    x: 24,
+    z: -88.6,
+    y: 17.5,
+  },
+  {
+    id: 'note_escaleras',
+    district: 'bolivar',
+    title: 'Aviso para los que suben',
+    author: 'Junta de Las Escaleras',
+    zone: 'El Paraíso',
+    date: '22 Ene · Año 3',
+    text: 'Hay unos flacos que andan por los techos. Cuando uno se agacha y chilla es porque va a saltar: ahí se le dispara o se le quita uno del frente. Nunca se quede quieto mirándolo.',
+    x: 19.4,
+    z: -32.6,
+    y: 14,
+  },
 ];
 
 export const ZIPLINES: ZiplineDef[] = [
@@ -656,6 +715,7 @@ export const GARMENTS: Record<GarmentId, { slot: 'top' | 'outer' | 'legs' | 'sho
   chaleco: { slot: 'outer', name: 'Chaleco con bolsillos', perk: 'cabe un 25 % más de la munición que recoges' },
   pantalon: { slot: 'legs', name: 'Pantalón impermeable', perk: 'las esporas te hacen un 30 % menos de daño' },
   bermuda: { slot: 'legs', name: 'Bermuda ligera', perk: 'correr gasta un 15 % menos de resistencia' },
+  obra: { slot: 'legs', name: 'Pantalón de obra', perk: 'trepas cajas, muros y techos un 25 % más rápido' },
   botas: { slot: 'shoes', name: 'Botas aislantes', perk: 'los cables caídos te hacen casi la mitad de daño' },
   tenis: { slot: 'shoes', name: 'Tenis silenciosos', perk: 'al correr te oyen desde un tercio menos de distancia' },
   gorra: { slot: 'hat', name: 'Gorra camuflada', perk: 'tardan un 10 % más en descubrirte' },
@@ -814,7 +874,7 @@ export const VIGIA_SECONDS = 15;
 export const GATE_OBSTACLE: BoxObstacle = { id: 'porton', x: 0, z: 12.2, w: 7, d: 0.4, h: 2.9, kind: 'wall' };
 
 /** Lo que cada enemigo le quita al portón por golpe. */
-export const GATE_DAMAGE: Record<EnemyType, number> = { errante: 3, chasqueador: 4, saqueador: 3, bruto: 12, jefe: 18 };
+export const GATE_DAMAGE: Record<EnemyType, number> = { errante: 3, chasqueador: 4, saqueador: 3, bruto: 12, jefe: 18, trepador: 3 };
 
 /** Adentro del refugio. El borde de afuera del muro cuenta para quien se para encima. */
 export const inYard = (x: number, z: number, margin = 0) => Math.abs(x) < 11.5 && z > 12.2 - margin && z < 32;

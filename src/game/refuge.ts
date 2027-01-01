@@ -337,6 +337,26 @@ export function buildRefuge(woodMap: THREE.Texture): RefugeVisual {
         k.box(paint(i % 2 ? '#c9483a' : '#e4dcc4', 0.9), 4.8 + Math.cos(a) * 0.12, 1.02, 13.8 + Math.sin(a) * 0.12, 0.05, 0.13, 0.01, a);
       }
     },
+    wilmer(k) {
+      // Banco con una torreta abierta y resortes.
+      k.box(wood, -9.3, 0.84, 21.6, 0.6, 0.06, 1.4);
+      for (const s of [-1, 1]) k.box(dark, -9.3, 0.41, 21.6 + s * 0.6, 0.5, 0.82, 0.07);
+      k.can(metal, -9.3, 0.94, 21.3, 0.15, 0.14, 0.18);
+      k.box(paint('#4a5250', 0.5, 0.5), -9.3, 1.08, 21.3, 0.2, 0.16, 0.2, 0.4);
+      k.box(metal, -9.14, 1.09, 21.37, 0.34, 0.04, 0.04, 0.4);
+      for (let i = 0; i < 3; i++) k.put(new THREE.TorusGeometry(0.06, 0.014, 6, 14).rotateX(Math.PI / 2), metal, -9.3, 0.89, 21.75 + i * 0.16);
+      k.box(paint('#c9622a', 0.7), -9.35, 0.97, 22.18, 0.3, 0.2, 0.18);
+    },
+    luzdary(k) {
+      // Tablero con el mural a medio pintar: la loma, las casas y el cable.
+      for (const s of [-1, 1]) k.box(dark, -7.4 + s * 0.68, 0.85, 28.2, 0.07, 1.7, 0.07);
+      k.box(paint('#d9cfb4', 0.95), -7.4, 1.05, 28.16, 1.5, 1.15, 0.05);
+      k.box(paint('#3f7f9a', 0.95), -7.4, 1.42, 28.125, 1.4, 0.34, 0.01);
+      ['#c9622a', '#d9a62f', '#3f7a5a', '#a33b46', '#7a5a9a', '#d9a62f', '#c9622a'].forEach((c, i) => k.box(paint(c, 0.95), -7.94 + (i % 4) * 0.34 + Math.floor(i / 4) * 0.17, 0.66 + Math.floor(i / 4) * 0.26, 28.12, 0.28, 0.24, 0.012));
+      k.box(dark, -7.4, 1.38, 28.115, 1.35, 0.015, 0.01, 0, 0, 0.12);
+      k.box(paint('#9e2420', 0.8), -7.2, 1.33, 28.11, 0.16, 0.12, 0.012);
+      ['#a33b46', '#d9a62f', '#3f7f9a'].forEach((c, i) => { k.can(metal, -7.9 + i * 0.24, 0.09, 27.96, 0.08, 0.18); k.can(paint(c, 0.6), -7.9 + i * 0.24, 0.185, 27.96, 0.07, 0.01); });
+    },
     blanca(k) {
       stool(k, 3.4);
       // Telar con la ruana a medio tejer.

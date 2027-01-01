@@ -719,7 +719,9 @@ export function buildEnemyMesh(type: EnemyType, shadowMap?: THREE.Texture): Enem
       ? 0x45493a
       : type === 'errante'
         ? 0x868f78
-        : type === 'chasqueador'
+        : type === 'trepador'
+          ? 0x8b8a78
+          : type === 'chasqueador'
           ? 0x696050
           : type === 'bruto'
             ? 0x515548

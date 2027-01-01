@@ -6,7 +6,7 @@ import type { BoxObstacle, DistrictId, EnemyType, Inventory, ResourceId } from '
  * Gente por ayudar, misiones de barrio y pistas. Todo el avance son marcas en `collected`, junto al botín:
  * `hab_` ya se habló, `enc_` encargo cumplido, `sob_` vive en el refugio, `pun_` punto activado, `mis_` misión completa.
  */
-export type PersonId = 'rosa' | 'abelardo' | 'yuli' | 'tomas' | 'hernan' | 'blanca';
+export type PersonId = 'rosa' | 'abelardo' | 'yuli' | 'tomas' | 'hernan' | 'blanca' | 'wilmer' | 'luzdary';
 interface Spot { x: number; y?: number; z: number }
 interface Place extends Spot { yaw: number }
 
@@ -111,6 +111,30 @@ export const SURVIVORS: Survivor[] = [
     settled: 'Esa ruana es de lana doble. Póngasela siempre, que no es adorno.',
     perk: 'Ruana gruesa: 10 % menos de daño',
   },
+  {
+    id: 'wilmer', name: 'Wílmer', trade: 'Técnico del cable', district: 'bolivar',
+    look: person('wilmer', 'm', { skinTone: '#8a5a3c', hairStyle: 'corto_tactico', hairColor: '#17110d', build: 'media', heightCm: 171 }, { top: 'manga_larga', topColor: '#2f4f78', outer: 'chaleco', outerColor: '#c9622a', legsColor: '#2b333d' }, { helmet: '#d9d6cc', beard: 0.3, age: 0.3, face: { nose: 0.6, jaw: 0.3 } }),
+    at: { x: -22.4, y: 7, z: 18, yaw: 1.57 }, home: { x: -7.9, z: 21.6, yaw: 1.57 },
+    errand: { kind: 'traer', what: 'la caja de fusibles', at: { x: -21.4, y: 3.5, z: 49.6 } },
+    task: 'Traer la caja de fusibles de la estación Juan Pablo II',
+    ask: 'Yo le hacía mantenimiento a este cable. Los motores prenden, pero sin fusibles se vuelven a quemar. Hay una caja nueva en la estación que se cayó, la Juan Pablo II, una calle abajo. Está llena de infectados.',
+    wait: 'La caja de fusibles quedó en Juan Pablo II, entre las columnas partidas, al lado de la cabina caída.',
+    thanks: 'Completica. Con esto el cable no se apaga más. Lléveme a su refugio, que yo sé arreglar todo lo que tenga resortes.',
+    settled: 'Después de cada oleada le rearmo las trampas que se dispararon. Y a las torretas les quité el freno.',
+    perk: 'Rearma las trampas tras cada oleada y las torretas disparan más rápido',
+  },
+  {
+    id: 'luzdary', name: 'Luz Dary', trade: 'Muralista', district: 'bolivar',
+    look: person('luzdary', 'f', { skinTone: '#6f442c', hairStyle: 'rizado_volumen', hairColor: '#120d0b', build: 'atletica', heightCm: 168 }, { topColor: '#d08a2f', legs: 'bermuda', legsColor: '#35506b', shoes: 'tenis', shoesColor: '#c9c3b4' }, { face: { cheek: 0.3, chin: 0.2 } }),
+    at: { x: 47, y: 14, z: -39, yaw: 0 }, home: { x: -7.4, z: 26.6, yaw: 3.1 },
+    errand: { kind: 'limpiar', where: 'los techos de El Paraíso', foes: [['saqueador', -37, -40], ['saqueador', -29, -40], ['saqueador', 7, -40]] },
+    task: 'Echar a los saqueadores de los techos de El Paraíso',
+    ask: 'Estos murales los pintamos entre todos. Ahora hay tres saqueadores de afuera montados en nuestros techos, disparándole al que pase. Bájelos de ahí y le enseño por dónde se corre en esta loma.',
+    wait: 'Siguen arriba, en los techos de esta misma calle. Por las cajas se sube.',
+    thanks: 'Ya se puede caminar mirando para arriba. Me llevo las pinturas: a su refugio le falta color, y a usted le falta saber correr.',
+    settled: 'Paso corto en la subida y largo en el plano. Así no se cansa nadie.',
+    perk: 'Correr gasta un 15 % menos de resistencia',
+  },
 ];
 
 export interface DistrictMission {
@@ -118,7 +142,8 @@ export interface DistrictMission {
   /** Qué se hace en cada punto. */
   verb: string;
   kind: 'campana' | 'caja' | 'fogata';
-  points: Array<Spot & { foes: Array<[EnemyType, number, number]> }>;
+  /** `hold`: segundos que tarda en tomar fuerza; hay que quedarse cerca. */
+  points: Array<Spot & { foes: Array<[EnemyType, number, number]>; hold?: number }>;
   done: string;
   reward: Partial<Pick<Inventory, 'pistolAmmo' | 'shotgunAmmo' | 'arrows' | 'scrap' | 'gunpowder' | 'cloth' | 'wood' | 'alcohol'>>;
 }
@@ -160,7 +185,7 @@ export const MISSIONS: Record<DistrictId, DistrictMission> = {
     points: [
       { x: -11.4, z: 83.6, foes: [['errante', -30, 74], ['errante', -2, 74]] },
       { x: -11.4, y: 7, z: 20, foes: [['errante', -2, 29], ['chasqueador', 12, 29], ['errante', -28, 29]] },
-      { x: -11.4, y: 17.5, z: -73.6, foes: [['errante', -4, -64], ['errante', -30, -62], ['chasqueador', 2, -72]] },
+      { x: -11.4, y: 17.5, z: -73.6, hold: 60, foes: [['errante', -4, -64], ['errante', -30, -62], ['chasqueador', 2, -72]] },
     ],
     done: 'El cable vuela otra vez, del Tunal al Mirador. Desde el centro se ven moverse las cabinas.',
     reward: { scrap: 10, pistolAmmo: 16, gunpowder: 5 },
@@ -176,6 +201,7 @@ export const CLUES: Record<string, string> = {
   note_farmacia: 'loot_farmacia', note_parque: 'loot_park_military', note_estacion: 'sv_galeria', note_plaza: 'bol_capitolio', note_patio: 'can_embudo', note_teatro: 'can_teatro',
   note_hippies: 'chap_hippies', note_basilica: 'chap_basilica', note_galerias: 'gal_arriba', note_edificio: 'apt_azotea', note_claustro: 'clau_2',
   note_peregrino: 'mon_saqueadores', note_quebrada: 'mq_cascada', note_funicular: 'fun_vagon', note_artesana: 'art_taller', note_santuario: 'mon_altar',
+  note_techos: 'ropa_obra', note_ladrillera: 'cbo_horno', note_mirador: 'cbo_terraza',
 };
 
 export const helped = (done: ReadonlySet<string>, id: PersonId) => done.has(`sob_${id}`);
@@ -224,6 +250,16 @@ export const CHORES: Record<PersonId, Chore[]> = {
     { x: 8.5, z: 14.9, yaw: 1.57, from: { x: 8.1, z: 15.7 }, clip: 'Farm_Watering', secs: 14, tool: 'regadera', zone: 'huerta' },
     { x: 2.2, z: 22.6, yaw: 2.6, clip: 'Idle_Talking_Loop', secs: 12 },
   ],
+  wilmer: [
+    { x: -8.55, z: 21.6, yaw: -1.57, from: { x: -7.9, z: 21.6 }, clip: 'Interact', secs: 20, tool: 'martillo' },
+    { x: -6.6, z: 23, yaw: 1.2, clip: 'Idle_FoldArms_Loop', secs: 12 },
+    { x: -7.2, z: 22, yaw: 0.4, clip: 'Fixing_Kneeling', secs: 16, tool: 'martillo' },
+  ],
+  luzdary: [
+    { x: -7.4, z: 27.3, yaw: 0, from: { x: -7.4, z: 26.6 }, clip: 'Interact', secs: 22 },
+    { x: -8.6, z: 26, yaw: 1, clip: 'Idle_FoldArms_Loop', secs: 12 },
+    { x: -7, z: 24, yaw: 2.4, clip: 'Idle_Talking_Loop', secs: 12 },
+  ],
 };
 
 /** El siguiente oficio que se puede hacer con las zonas que hay. */
@@ -242,6 +278,7 @@ export const isProgress = (id: string) => /^(hab|enc|sob|pun|mis)_/.test(id);
 const CORNERS: Record<PersonId, [x: number, z: number, w: number, d: number, h: number]> = {
   rosa: [9.95, 24.6, 0.5, 1.1, 0.95], abelardo: [-5.6, 13.9, 1.7, 0.6, 0.85], yuli: [7.1, 29.4, 0.8, 0.8, 0.95],
   tomas: [-3.4, 25.2, 1.3, 0.6, 1.1], hernan: [4.3, 13.8, 1.3, 0.55, 0.8], blanca: [3.4, 25.2, 1.4, 0.5, 1.5],
+  wilmer: [-9.3, 21.6, 0.6, 1.4, 0.95], luzdary: [-7.4, 28.1, 1.5, 0.4, 1.7],
 };
 export const cornerObstacles = (done: ReadonlySet<string>): BoxObstacle[] =>
   SURVIVORS.filter((s) => helped(done, s.id)).map((s) => {

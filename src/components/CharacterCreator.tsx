@@ -74,7 +74,7 @@ const FACE_OPTIONS: Option<FaceShape>[] = [
 ];
 const TOPS: Option<Outfit['top']>[] = [{ id: 'camiseta', label: 'Camiseta' }, { id: 'manga_larga', label: 'Manga larga' }];
 const OUTERS: Option<Outfit['outer']>[] = [{ id: 'ninguna', label: 'Ninguno' }, { id: 'chaqueta', label: 'Chaqueta' }, { id: 'chaleco', label: 'Chaleco' }];
-const LEGS: Option<Outfit['legs']>[] = [{ id: 'pantalon', label: 'Pantalón' }, { id: 'bermuda', label: 'Bermuda' }];
+const LEGS: Option<Outfit['legs']>[] = [{ id: 'pantalon', label: 'Pantalón' }, { id: 'bermuda', label: 'Bermuda' }, { id: 'obra', label: 'De obra' }];
 const SHOES: Option<Outfit['shoes']>[] = [{ id: 'botas', label: 'Botas' }, { id: 'tenis', label: 'Tenis' }];
 const HATS: Option<Outfit['hat']>[] = [{ id: 'ninguno', label: 'Sin gorra' }, { id: 'gorra', label: 'Gorra' }];
 
@@ -145,7 +145,7 @@ function OutfitPicker({ outfit, found, onChange }: { outfit: Outfit; found?: Gar
       {outfit.outer !== 'ninguna' && (
         <ClothColor label="Color del abrigo" value={outfit.outerColor} onPick={(outerColor) => wear({ outerColor })} />
       )}
-      <Choice label="Piernas" cols={2} options={LEGS} value={outfit.legs} onPick={(legs) => wear({ legs })} />
+      <Choice label="Piernas" cols={3} options={LEGS} value={outfit.legs} onPick={(legs) => wear({ legs })} />
       <Perk id={outfit.legs} found={found} />
       <ClothColor label="Color del pantalón" value={outfit.legsColor} onPick={(legsColor) => wear({ legsColor })} />
       <Choice label="Calzado" cols={2} options={SHOES} value={outfit.shoes} onPick={(shoes) => wear({ shoes })} />

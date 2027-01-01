@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DISTRICTS, groundAt } from './districts';
+import { onRoof } from './bolivar';
 import { NavGrid } from './nav';
 import { STAIRS } from './stairs';
 import { cableRuns, MISSIONS, missionObstacles, pointId, SURVIVORS } from './survivors';
@@ -51,9 +52,11 @@ for (const d of all) test(`todo lo que hay en ${d.name} se alcanza a pie desde l
     // Pisos altos: el mapa solo guarda el de abajo. Se prueban subiendo las escaleras, más adelante.
     'gal_arriba', 'gal_arriba_2', 'apt_2', 'apt_3', 'apt_azotea', 'note_edificio', 'zip_edificio_parque sale',
     // Los techos y la terraza del museo, en Ciudad Bolívar.
-    'cbo_techo_manitas', 'cbo_techo_paraiso', 'cbo_terraza']);
+    'cbo_techo_manitas', 'cbo_techo_paraiso', 'cbo_terraza', 'ropa_obra']);
   for (const [name, x, z, y] of spots) {
     if (climb.has(name)) continue;
+    // Vigías y Trepadores: se paran en los techos.
+    if (d.id === 'bolivar' && /^(saqueador|trepador)/.test(name) && onRoof(x, z)) continue;
     if (field[NavGrid.cell(x, z)] >= 0x3fffffff) bad.push(`${name} no se alcanza`);
     else if (!/^(errante|chasqueador|bruto|saqueador)/.test(name) && Math.abs(nav.floor(x, z) - y) >= 0.1) bad.push(`${name}: altura ${y}, piso ${nav.floor(x, z)}`);
   }

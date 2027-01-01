@@ -1,3 +1,4 @@
+import type { EnemyType } from './types';
 // Zero-dependency procedural Web Audio synthesizer for Cerros de Ceniza
 
 import { PLACES, type Ambience } from './ambience';
@@ -115,7 +116,7 @@ class GameAudio {
   }
 
   /** Queja de quien recibe el golpe. */
-  public hurtVoice(type: 'errante' | 'chasqueador' | 'bruto' | 'saqueador' | 'jefe') {
+  public hurtVoice(type: EnemyType) {
     const v = 0.88 + Math.random() * 0.24;
     if (type === 'saqueador') {
       this.tone(215 * v, 128, 0.16, 'sawtooth', 0.07);
@@ -179,7 +180,7 @@ class GameAudio {
     this.noise(0.14, 380, 0.16, 'lowpass');
   }
 
-  public enemyAlert(type: 'errante' | 'chasqueador' | 'bruto' | 'saqueador' | 'jefe') {
+  public enemyAlert(type: EnemyType) {
     if (type === 'jefe') {
       this.bossRoar();
       return;
@@ -187,6 +188,12 @@ class GameAudio {
     if (type === 'chasqueador') {
       this.tone(1600, 900, 0.04, 'square', 0.08);
       setTimeout(() => this.tone(1850, 1100, 0.04, 'square', 0.08), 65);
+      return;
+    }
+    if (type === 'trepador') {
+      this.tone(520, 1480, 0.22, 'sawtooth', 0.07);
+      setTimeout(() => this.tone(1500, 760, 0.3, 'sawtooth', 0.08), 190);
+      this.noise(0.4, 2400, 0.05, 'bandpass');
       return;
     }
     if (type === 'bruto') {
@@ -206,7 +213,7 @@ class GameAudio {
   }
 
   /** Último quejido, distinto cada vez y según quién cae. */
-  public enemyKill(type: 'errante' | 'chasqueador' | 'bruto' | 'saqueador' | 'jefe') {
+  public enemyKill(type: EnemyType) {
     const v = 0.82 + Math.random() * 0.36;
     const long = 0.32 + Math.random() * 0.3;
     if (type === 'saqueador') {
