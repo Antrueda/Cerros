@@ -621,6 +621,11 @@ export class PlayerAvatar {
   wounds: THREE.Vector4[] = [];
   private nextWound = 0;
   private limp: LimpBody | null = null;
+  /** Lo que hacen sonar los cuerpos: un pie que pisa, un golpe contra el piso o el arma que cae. */
+  static noise: ((what: 'paso' | 'cuerpo' | 'arma', at: THREE.Vector3, power: number, who: PlayerAvatar) => void) | null = null;
+  /** Vaivén de cada pie en la dirección en que se camina: pisa cuando deja de ir hacia adelante. */
+  private tread = { l: { ahead: false, far: 0 }, r: { ahead: false, far: 0 } };
+  private hush = 0;
   /** Cómo estaba el esqueleto antes de caer, para poder levantarse. */
   private upright: Array<{ b: THREE.Object3D; p: THREE.Vector3; q: THREE.Quaternion }> = [];
   private loose: { at: THREE.Vector3; q: THREE.Quaternion; v: THREE.Vector3 } | null = null;
@@ -949,6 +954,7 @@ export class PlayerAvatar {
     this.still = damp(this.still, calm && Math.hypot(s.vx, s.vz) < 0.3 ? 1 : 0, 8, dt);
     if (this.ease > 0.02) this.relax(this.ease, this.still);
     this.plantFeet(afoot ? s.ground : undefined, dt);
+    if (PlayerAvatar.noise && s.ground) this.listenSteps(afoot ? s.vx : 0, afoot ? s.vz : 0);
     if (afoot && s.slope) {
       // Al subir el pecho va adelante; al bajar, un poco atrás.
       _x.set(1, 0, 0).applyQuaternion(this.root.getWorldQuaternion(_q));
@@ -1360,6 +1366,11 @@ export class PlayerAvatar {
     }
     if (!this.limp.doll.asleep) {
       this.limp.update(dt, ground, s.walls);
+      this.hush -= dt;
+      if (this.limp.doll.thud > 0.16 && this.hush <= 0) {
+        PlayerAvatar.noise?.('cuerpo', this.limp.doll.point('thigh_l'), this.limp.doll.thud, this);
+        this.hush = 0.11;
+      }
       this.carryPack();
     }
     const gun = this.loose;
@@ -1370,7 +1381,7 @@ export class PlayerAvatar {
     const floor = ground(gun.at.x, gun.at.z, gun.at.y) + 0.03;
     _z.set(0, 0, 1).applyQuaternion(gun.q).setY(0).normalize();
     gun.q.slerp(_q.setFromRotationMatrix(_m.makeBasis(UP, _y.crossVectors(_z, UP), _z)), 1 - Math.exp(-9 * dt));
-    if (gun.at.y < floor) { gun.at.y = floor; gun.v.multiplyScalar(Math.exp(-14 * dt)).setY(0); }
+    if (gun.at.y < floor) { if (gun.v.y < -1) PlayerAvatar.noise?.('arma', gun.at, 1, this); gun.at.y = floor; gun.v.multiplyScalar(Math.exp(-14 * dt)).setY(0); }
     this.placeMount(mount, gun.at, gun.q);
   }
 
@@ -1530,6 +1541,23 @@ export class PlayerAvatar {
     }
     this.reach('arm', 'r', hand.wrist, _pole.set(-1, -0.25, -0.75).applyQuaternion(facing));
     this.turnHand(B.hand_r, hand.turn, 1);
+  }
+
+  private listenSteps(vx: number, vz: number) {
+    const pace = Math.hypot(vx, vz);
+    const hip = this.bones.pelvis.getWorldPosition(_a);
+    for (const side of ['l', 'r'] as const) {
+      const t = this.tread[side];
+      if (pace < 0.3) { t.ahead = false; t.far = Infinity; continue; }
+      const foot = this.bones[`foot_${side}`].getWorldPosition(_b);
+      const reach = ((foot.x - hip.x) * vx + (foot.z - hip.z) * vz) / pace;
+      if (t.ahead ? reach > t.far : reach < t.far) t.far = reach;
+      else if (Math.abs(reach - t.far) > (t.ahead ? 0.03 : 0.1)) {
+        if (t.ahead) PlayerAvatar.noise!('paso', foot, pace, this);
+        t.ahead = !t.ahead;
+        t.far = reach;
+      }
+    }
   }
 
   /** Cada pie se apoya en su propio escalón y la cadera baja con el que queda más abajo. */

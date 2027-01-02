@@ -46,6 +46,11 @@ export const Credits: React.FC<{ className: string }> = ({ className }) => {
             Personajes, animaciones, ciudad y naturaleza:{' '}
             <a className={LINK} href="https://quaternius.com" target="_blank" rel="noreferrer">Quaternius</a>, dominio público (CC0).
           </p>
+          <p className="mt-4 text-sm text-[#c2bbb0]">
+            Sonidos grabados, dominio público (CC0):{' '}
+            <a className={LINK} href="https://kenney.nl" target="_blank" rel="noreferrer">Kenney</a> y autores de{' '}
+            <a className={LINK} href="https://opengameart.org" target="_blank" rel="noreferrer">OpenGameArt</a> (Fantozzi, emopreben, StarNinjas y otros).
+          </p>
           <form method="dialog" className="mt-5">
             <button type="submit" className="px-6 py-2.5 bg-[#d99f38] hover:bg-[#eab34a] text-[#141512] font-semibold text-sm rounded cursor-pointer">Cerrar</button>
           </form>

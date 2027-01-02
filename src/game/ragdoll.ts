@@ -58,6 +58,8 @@ export class Ragdoll {
   private spare = 0;
   /** Grosor del morral: boca arriba, los hombros quedan sobre él. */
   hump = 0;
+  /** El golpe más fuerte contra el piso en este cuadro, de 0 a 1. */
+  thud = 0;
   /** Cuando deja de moverse ya no se calcula. */
   asleep = false;
 
@@ -97,6 +99,7 @@ export class Ragdoll {
     });
     this.spare = Math.min(this.spare + dt, STEP * 6);
     let moved = 0;
+    this.thud = 0;
     while (this.spare >= STEP) {
       this.spare -= STEP;
       moved = Math.max(moved, this.tick());
@@ -118,6 +121,11 @@ export class Ragdoll {
       last[i].copy(p);
       p.add(v);
       p.y -= GRAVITY * STEP * STEP;
+    }
+    for (let i = 0; i < pos.length; i++) {
+      const drop = (last[i].y - pos[i].y) / STEP;
+      // El tronco y la cabeza pesan más que los brazos.
+      if (drop > 1.1 && pos[i].y < floor[i] && last[i].y > floor[i] + 0.002) this.thud = Math.max(this.thud, Math.min(1, (drop / 5) * (i < 6 ? 1 : 0.45)));
     }
     for (let it = 0; it < 8; it++) {
       for (const [a, b, lo, hi] of this.links) this.keep(a, b, lo, hi);

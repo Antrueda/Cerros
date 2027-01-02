@@ -27,6 +27,7 @@ import type { MobileActionType } from './touch';
 import { Mate, mateProfile, showWeapons } from './mate';
 import { FLAG, fine, isPoint, isRow, KINDS, STATES, type AttackKind, type Blow, type Build, type CoopEvent, type Flare, type FoeRow, type MateSnap, type Shared, type Start, type ThrowKind } from './net/protocol';
 import { cleanCode, Room } from './net/room';
+import { surfaceAt } from './foley';
 import { JUMP_SPEED, loadNpc, PlayerAvatar, STANDING, SWAP, ZIP_REACH, type AvatarState } from './avatar';
 import { NavGrid, type FlowField } from './nav';
 import { GRAB, MANTLE, moveDuration, movePose, type ParkourMove } from './parkour';
@@ -402,6 +403,7 @@ const _colDawnSky = new THREE.Color('#7a6c5d');
 const _sunDusk = new THREE.Color('#ffc98c');
 const _sunDawn = new THREE.Color('#ffd9c0');
 const _sunNight = new THREE.Color('#a9c4ff');
+const _noiseScale = new THREE.Vector3();
 const _colSkyTmp = new THREE.Color();
 
 export class CerrosGameEngine {
@@ -521,6 +523,7 @@ export class CerrosGameEngine {
   private jumpBuffer = 0;
   private walkPhase = 0;
   private stepSoundAccum = 0;
+  private moanIn = 3;
 
   // Slide, Vault / Ledge Climb, Dodge, Execution
   private slideTimer = 0;
@@ -789,6 +792,9 @@ export class CerrosGameEngine {
   ) {
     this.container = container;
     this.profile = { ...initialProfile };
+    PlayerAvatar.noise = this.bodyNoise;
+    // Se mide desde la altura de la boca: un andén no tapa a nadie.
+    gameAudio.walled = (at) => !hasLineOfSight(gameAudio.ear, { x: at.x, y: Math.max(at.y, this.py) + 1.3, z: at.z }, this.activeObstacles);
     this.onHudUpdate = onHudUpdate;
 
     try {
@@ -2146,7 +2152,7 @@ export class CerrosGameEngine {
     const soft = this.goal && twoGates(this.goal.kind) ? 0.6 : 1;
     this.shelter[g.hp] = Math.max(0, this.shelter[g.hp] - GATE_DAMAGE[e.type] * soft);
     this.spawnBurst(g.nx ? g.x : e.x, 1.2, g.nx ? e.z : g.z, 0xb08a52, 7, 2.5);
-    gameAudio.meleeHit(e.type === 'bruto' || e.type === 'jefe');
+    gameAudio.from(e, (a) => { a.meleeHit(e.type === 'bruto' || e.type === 'jefe'); a.rebarClang(); }, 2.5);
     this.gateShake[g.id] = 1;
     const left = this.shelter[g.hp];
     if (left > 0) {
@@ -3794,6 +3800,7 @@ export class CerrosGameEngine {
     this.vy = 0;
     this.syncWeaponVisibility();
     gameAudio.vault();
+    gameAudio.effort(this.profile.body, 0.5);
   }
 
   private tryDodge() {
@@ -3891,6 +3898,7 @@ export class CerrosGameEngine {
     if (!behind) e.yaw = toMe;
     this.syncWeaponVisibility();
     gameAudio.meleeSwing(true);
+    gameAudio.effort(this.profile.body, 0.6);
   }
 
   private stepFinish(dt: number) {
@@ -4362,7 +4370,7 @@ export class CerrosGameEngine {
     this.bleedOn(e.x + Math.sin(toward) * 0.2, e.y, e.z + Math.cos(toward) * 0.2, toward, 0.45 + 0.75 * power, hue);
     this.poseEnemy(e, 0.02);
     this.spawnBurst(e.x - dirX * 0.2, e.y + 1.3, e.z - dirZ * 0.2, hue, Math.round(10 + 14 * power), 3.2, { x: dirX * 3.4 - dirZ * side * 2, z: dirZ * 3.4 + dirX * side * 2 });
-    if (e.hp > 0) gameAudio.hurtVoice(e.type);
+    if (e.hp > 0) gameAudio.from(e, (a) => a.hurtVoice(e.type), 1.6);
   }
 
   /** Mancha el piso si ahí hay piso a la misma altura. */
@@ -4374,7 +4382,7 @@ export class CerrosGameEngine {
   private startReload() {
     if (!this.weaponReady() || !isRangedWeapon(this.weapon) || this.reloadTimer > 0 || !canReload(this.inventory, this.weapon)) return;
     this.reloadTimer = getWeaponReloadDuration(this.weapon);
-    gameAudio.reloadMechanical();
+    gameAudio.reloadMechanical(this.weapon, this.reloadTimer);
     this.emitHud();
   }
 
@@ -4701,7 +4709,7 @@ export class CerrosGameEngine {
       e.rig.telegraphMesh.visible = false;
       e.rig.listenBeacon.visible = false;
       if (e.rig.laserLine) e.rig.laserLine.visible = false;
-      gameAudio.enemyKill(e.type);
+      gameAudio.from(e, (a) => a.enemyKill(e.type), 1.8);
   }
 
   /** Lo que gana quien lo eliminó. */
@@ -4741,7 +4749,7 @@ export class CerrosGameEngine {
         if (e.state === 'patrol') {
           e.state = 'investigate';
           e.alert = Math.max(e.alert, 0.55);
-          gameAudio.enemyAlert(e.type);
+          gameAudio.from(e, (a) => a.enemyAlert(e.type), 2);
         }
       }
     }
@@ -5092,6 +5100,7 @@ export class CerrosGameEngine {
 
     this.syncMate(rawDt, dt);
     this.updateCamera(dt);
+    Object.assign(gameAudio.ear, { x: this.px, y: this.py + 1.5, z: this.pz, yaw: this.camYaw });
     for (const r of this.repeats) r.of.update(r.animated);
     for (const m of this.merged) m.view(this.camera.position);
     this.city?.view(this.camera.position);
@@ -5426,7 +5435,6 @@ export class CerrosGameEngine {
         this.stepSoundAccum += dt * (wantSprint ? 2.4 : this.isCrouching ? 0.9 : 1.55);
         if (this.stepSoundAccum >= 0.72 && this.grounded) {
           this.stepSoundAccum = 0;
-          gameAudio.footstep(this.isCrouching);
           if (wantSprint) this.alertByNoise(this.px, this.pz, this.perk('tenis') ? 6 : 9);
         }
       } else {
@@ -5529,6 +5537,7 @@ export class CerrosGameEngine {
           this.landHard = false;
           this.landTimer = LAND.soft;
         }
+        if (!this.grounded && this.vy < -2.5) gameAudio.land(surfaceAt(this.district, this.activeObstacles, this.px, this.pz, this.floorY), Math.min(1, -this.vy / 11));
         this.py = this.floorY;
         this.airPeakY = this.floorY;
         this.vy = 0;
@@ -5782,6 +5791,8 @@ export class CerrosGameEngine {
     const musicTension = hasBoss ? 1.0 : this.phase === 'horde' ? 0.82 : maxAlert >= 0.99 ? 0.78 : maxAlert >= 0.35 ? 0.45 : 0.1;
     gameAudio.updateMusic(dt, musicTension);
     const roofed = this.underRoof();
+    gameAudio.setRoom(this.inTunnel ? 0.9 : roofed ? 0.35 : 0.05);
+    this.stepMoans(dt);
     gameAudio.updateAmbience(dt, pickAmbience(this.district.id, this.px, this.pz, this.py, roofed, this.inTunnel, this.within(this.district.water)), { night: this.timeOfDayPhase === 'noche', rain: this.rainIntensity, roofed: roofed || this.inTunnel, calm: 1 - musicTension });
 
     if (this.hp <= 0) {
@@ -5973,7 +5984,7 @@ export class CerrosGameEngine {
         this.allyRig.muzzleFlash.visible = true;
         spinFlash();
         this.allyMuzzleTimer = 0.08;
-        gameAudio.gunshot('pistol');
+        gameAudio.from({ x: this.allyX, y: this.allyY, z: this.allyZ }, (a) => a.gunshot('pistol'), 6);
         const pos = this.tracerLine.geometry.attributes.position as THREE.BufferAttribute;
         pos.setXYZ(0, this.allyX, this.allyY + 1.25, this.allyZ);
         pos.setXYZ(1, nearest.x, nearest.y + 1.25, nearest.z);
@@ -6182,6 +6193,29 @@ export class CerrosGameEngine {
   }
 
   /** Dónde apoya cada pie, sin contar lo que queda más arriba de la rodilla. */
+  /** Pasos, golpes y armas que caen, de quien juega y de los demás. */
+  private bodyNoise = (what: 'paso' | 'cuerpo' | 'arma', at: THREE.Vector3, power: number, who: PlayerAvatar) => {
+    if (this.screen !== 'playing') return;
+    const mine = who === this.avatar;
+    const heavy = who.root.getWorldScale(_noiseScale).y > 1.13;
+    if (what !== 'paso') return gameAudio.from(at, (a) => (what === 'arma' ? a.gunDrop() : a.thud(power, heavy)), 2);
+    const on = surfaceAt(this.district, this.activeObstacles, at.x, at.z, at.y - 0.1);
+    const wet = this.rainIntensity > 0.3 && !this.inTunnel && !this.underRoof();
+    const pace = Math.min(1, power / 6.5);
+    if (!mine) return gameAudio.from(at, (a) => a.footstep(on, Math.max(0.25, pace), heavy, wet), heavy ? 2.2 : 1);
+    gameAudio.footstep(on, this.isCrouching ? pace * 0.25 : pace, false, wet);
+    if (Math.random() < 0.25 + 0.5 * pace) gameAudio.rustle(this.isCrouching ? 0.2 : pace, true);
+  };
+
+  /** Cada tanto se oye a uno de los infectados que andan cerca. */
+  private stepMoans(dt: number) {
+    if ((this.moanIn -= dt) > 0) return;
+    const near = this.enemies.filter((e) => e.state !== 'dead' && e.type !== 'saqueador' && e.out === undefined && Math.hypot(e.x - this.px, e.z - this.pz) < 26);
+    this.moanIn = near.length ? 1.6 + (Math.random() * 7) / Math.sqrt(near.length) : 1;
+    const e = near[Math.floor(Math.random() * near.length)];
+    if (e) gameAudio.from({ x: e.x, y: e.y + 1.5, z: e.z }, (a) => a.moan(e.type, e.state === 'chase' || e.state === 'windup'), 1.8);
+  }
+
   private footing = (x: number, z: number, y: number) => floorUnder(x, z, y + 0.5, this.activeObstacles);
 
   private walls = (x: number, z: number, y: number, r: number) => resolveCircleAABB(x, z, y, r, this.activeObstacles);
@@ -6402,7 +6436,7 @@ export class CerrosGameEngine {
           this.fireZones.push({ x: p.x, z: p.z, radius: 3.4, life: 6.5, mesh: fMesh });
           if (!this.guest) this.alertByNoise(p.x, p.z, 18);
         } else if (p.kind === 'bottle') {
-          gameAudio.bottleBreak();
+          gameAudio.from({ x: p.x, y: gy, z: p.z }, (a) => a.bottleBreak(), 3);
           this.spawnBurst(p.x, gy + 0.25, p.z, 0xc9f2d8, 16, 4.2);
           if (!this.guest) this.alertByNoise(p.x, p.z, 30);
           if (p.mine) this.showBanner('Botella rota · ¡Chasqueadores distraídos!');
@@ -6437,7 +6471,7 @@ export class CerrosGameEngine {
           });
           if (p.mine) this.showBanner(isSpore ? '¡Nube de esporas desplegada! Enemigos debilitados' : 'Nube de humo desplegada · Sigilo reforzado');
         } else {
-          gameAudio.meleeHit(false);
+          gameAudio.from({ x: p.x, y: gy, z: p.z }, (a) => a.meleeHit(false), 3);
           this.spawnBurst(p.x, gy + 0.25, p.z, 0x9c4d3a, 7, 2.8);
           if (!this.guest) this.alertByNoise(p.x, p.z, 22);
           if (p.mine) this.showBanner('Ladrillo lanzado · Enemigos distraídos');
@@ -6494,7 +6528,7 @@ export class CerrosGameEngine {
             e.stateTimer = 1.4;
           }
           this.spawnBurst(t.x, this.nav.floor(t.x, t.z) + 0.35, t.z, 0xd4a448, 12, 4.2);
-          gameAudio.meleeHit(true);
+          gameAudio.from({ x: t.x, y: 0, z: t.z }, (a) => { a.rebarClang(); a.meleeHit(true); }, 3);
           break;
         }
       }
@@ -6531,7 +6565,6 @@ export class CerrosGameEngine {
           if (e.koTimer > 9.5) this.poseEnemy(e, dt);
           if (e.koTimer <= 12.9 && e.koTimer + dt > 12.9) {
             const [hx, hz] = e.avatar.chest();
-            gameAudio.bodyFall(e.type === 'bruto' || e.type === 'jefe');
             const wide = (e.type === 'bruto' || e.type === 'jefe' ? 1.9 : 1.25) * (0.85 + Math.random() * 0.3);
             // En una escalera o al borde el charco quedaría en el aire.
             const flat = [[0, 0], [0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]].every(([a, b]) => Math.abs(floorUnder(hx + a * wide, hz + b * wide, e.y + 0.5, this.activeObstacles) - e.y) < 0.1);
@@ -6624,7 +6657,7 @@ export class CerrosGameEngine {
         e.alert = THREE.MathUtils.clamp(e.alert + rate * (rate > 0 && prey.gorra ? 0.9 : 1) * dt, 0, 1);
         if (e.alert >= 1) {
           e.state = 'chase';
-          gameAudio.enemyAlert(e.type);
+          gameAudio.from(e, (a) => a.enemyAlert(e.type), 2);
         }
       }
 
@@ -6672,7 +6705,7 @@ export class CerrosGameEngine {
             this.hitGate(e, gate);
             e.chargeVx = e.chargeVz = 0;
           } else if (e.type === 'saqueador' && !e.disarmed) {
-            gameAudio.gunshot('raider');
+            gameAudio.from(e, (a) => a.gunshot('raider'), 6);
             if (distP < 22 && this.raiderSeesPlayer(e)) this.assault(e, 'tiro');
           } else if (e.type === 'bruto') {
             e.chargeVx = Math.sin(e.yaw) * 11.5;
@@ -6688,7 +6721,7 @@ export class CerrosGameEngine {
           Object.assign(e, leapAt(e.leap, 1 - Math.max(0, e.stateTimer) / e.leap.secs));
           if (e.stateTimer <= 0) {
             for (const p of this.preys) if (Math.hypot(p.x - e.x, p.z - e.z) < 1.7 && this.canStrike(e, p)) this.assault(e, 'embiste', p);
-            gameAudio.bodyFall(false);
+            gameAudio.from(e, (a) => a.bodyFall(false));
           }
         }
         if (e.type === 'bruto') {
@@ -6741,7 +6774,7 @@ export class CerrosGameEngine {
             faceYaw = Math.atan2(e.leap.to.x - e.x, e.leap.to.z - e.z);
             e.state = 'windup';
             e.stateTimer = LEAP_WARNING;
-            gameAudio.enemyAlert('trepador');
+            gameAudio.from(e, (a) => a.enemyAlert('trepador'), 2);
           }
         }
         if (e.leap) {
@@ -6798,7 +6831,7 @@ export class CerrosGameEngine {
     this.avatar?.flinch(-Math.sin(this.pYaw), -Math.cos(this.pYaw), 0.4);
     this.jolt(0.55);
     this.hitstopTimer = 0.04;
-    gameAudio.playerHurt();
+    gameAudio.playerHurt(this.profile.body);
     this.spawnBurst(this.px, this.py + 1.2, this.pz, 0xc4362d, 10, 3.2);
   }
 
@@ -7447,7 +7480,7 @@ export class CerrosGameEngine {
       e.prey = flags & FLAG.onGuest ? this.me : this.other;
       e.trip = trip;
       const leap = state !== 'dead' && extra && typeof (extra as Leap).secs === 'number' ? (extra as Leap) : null;
-      if (leap && !e.leap && Math.hypot(x - this.px, z - this.pz) < 45) gameAudio.enemyAlert('trepador');
+      if (leap && !e.leap && Math.hypot(x - this.px, z - this.pz) < 45) gameAudio.from({ x, y, z }, (a) => a.enemyAlert('trepador'), 2);
       e.leap = leap;
       e.climb = state === 'dead' || leap ? null : (extra as EnemyEntity['climb']) || null;
       if (state === 'dead') {
@@ -7458,8 +7491,8 @@ export class CerrosGameEngine {
       if (this.simTime < e.holdUntil) { e.hp = Math.min(e.hp, hp); continue; }
       if (flags & FLAG.disarmed) this.unarm(e);
       const near = Math.hypot(x - this.px, z - this.pz) < 45;
-      if (near && state === 'chase' && (e.state === 'patrol' || e.state === 'investigate')) gameAudio.enemyAlert(e.type);
-      if (near && state === 'attack' && e.state === 'windup' && e.type === 'saqueador' && !e.disarmed) gameAudio.gunshot('raider');
+      if (near && state === 'chase' && (e.state === 'patrol' || e.state === 'investigate')) gameAudio.from({ x, y, z }, (a) => a.enemyAlert(e.type), 2);
+      if (near && state === 'attack' && e.state === 'windup' && e.type === 'saqueador' && !e.disarmed) gameAudio.from({ x, y, z }, (a) => a.gunshot('raider'), 6);
       e.state = state;
       e.stateTimer = timer;
       e.dazed = Boolean(flags & FLAG.dazed);
@@ -7715,7 +7748,7 @@ export class CerrosGameEngine {
         const dv = this.world.doorVisuals.find((d) => d.def.id === ev.id);
         if (!dv) return;
         dv.isOpen = Boolean(ev.open);
-        gameAudio.doorCreak(dv.isOpen);
+        gameAudio.from({ x: dv.def.hingeX, y: this.py, z: dv.def.hingeZ }, (a) => a.doorCreak(dv.isOpen), 2);
         this.rebuildActiveObstacles();
         return;
       }
@@ -7736,8 +7769,7 @@ export class CerrosGameEngine {
         if (!isPoint(ev.to) || Math.hypot(m.x - this.px, m.z - this.pz) > 60) return;
         const from = m.rig.weaponMount.localToWorld(new THREE.Vector3(0, 0.08, 0.5));
         this.trace(from, ev.to);
-        if (ev.quiet) gameAudio.silencedShot();
-        else gameAudio.gunshot(ev.w === 'ballesta' ? 'bow' : ev.w);
+        gameAudio.from(m, (a) => (ev.quiet ? a.silencedShot() : a.gunshot(ev.w === 'ballesta' ? 'bow' : ev.w)), ev.quiet ? 2 : 6);
         if (ev.w !== 'pistol' && ev.w !== 'shotgun') return;
         this.spawnBurst(from.x, from.y, from.z, 0xffb45a, 4, 2);
         this.lights.flash(from, 0xffb45a, 26, 12);
@@ -7949,6 +7981,7 @@ export class CerrosGameEngine {
 
   public dispose() {
     window.clearTimeout(this.avatarTimer);
+    if (PlayerAvatar.noise === this.bodyNoise) PlayerAvatar.noise = null;
     this.avatar?.dispose();
     this.allyAvatar?.dispose();
     this.people.dispose();
