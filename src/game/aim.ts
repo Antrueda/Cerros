@@ -109,14 +109,15 @@ function raySphere(o: Vec3, d: Vec3, cx: number, cy: number, cz: number, r: numb
 export function rayBody(
   o: Vec3,
   d: Vec3,
-  body: { x: number; y: number; z: number; yaw: number; scale: number; /** Centro real de la cabeza cuando el cuerpo está animado. */ head?: Vec3 },
+  body: { x: number; y: number; z: number; yaw: number; scale: number; /** Centro real de la cabeza cuando el cuerpo está animado. */ head?: Vec3; /** Agachado: el pecho baja con la cabeza. */ low?: boolean },
   headBonus = 0
 ): { t: number; zone: HitZone } | null {
   const s = body.scale;
   const h = body.head ?? { x: body.x + Math.sin(body.yaw) * 0.09 * s, y: body.y + 1.66 * s, z: body.z + Math.cos(body.yaw) * 0.09 * s };
   const head = raySphere(o, d, h.x, h.y, h.z, (body.head ? 0.16 : 0.21) * s * (1 + headBonus));
-  const torso = rayColumn(o, d, body.x, body.z, 0.31 * s, body.y + 0.85 * s, body.y + 1.5 * s);
-  const legs = rayColumn(o, d, body.x, body.z, 0.23 * s, body.y, body.y + 0.85 * s);
+  const waist = (body.low ? 0.45 : 0.85) * s;
+  const torso = rayColumn(o, d, body.x, body.z, 0.31 * s, body.y + waist, body.y + (body.low ? 1 : 1.5) * s);
+  const legs = rayColumn(o, d, body.x, body.z, 0.23 * s, body.y, body.y + waist);
   let best: { t: number; zone: HitZone } | null = null;
   const parts: Array<[HitZone, number | null]> = [['head', head], ['torso', torso], ['legs', legs]];
   for (const [zone, t] of parts) {

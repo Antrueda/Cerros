@@ -49,6 +49,11 @@ export class NavGrid {
     return toCell(z) * N + toCell(x);
   }
 
+  /** Cabe alguien de pie ahí. */
+  free(x: number, z: number) {
+    return !this.blocked[NavGrid.cell(x, z)];
+  }
+
   floor(x: number, z: number) {
     return this.height[NavGrid.cell(x, z)];
   }

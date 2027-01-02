@@ -43,7 +43,7 @@ export interface MateSnap {
 export const STATES: EnemyAIState[] = ['patrol', 'investigate', 'chase', 'windup', 'attack', 'recover', 'stagger', 'dead'];
 export const KINDS: EnemyType[] = ['errante', 'chasqueador', 'bruto', 'saqueador', 'jefe', 'trepador'];
 /** Banderas de una fila. */
-export const FLAG = { wave: 1, disarmed: 2, dazed: 4, onGuest: 8 };
+export const FLAG = { wave: 1, disarmed: 2, dazed: 4, onGuest: 8, low: 16, feud: 32 };
 
 /** Un enemigo: lista y no objeto, porque van todos diez veces por segundo. */
 export type FoeRow = [
@@ -121,6 +121,8 @@ export type CoopEvent =
   | { t: 'door'; id: string; open: boolean }
   | { t: 'shelter'; set: Partial<ShelterState>; fix: number; side: number }
   | { t: 'build'; b: Build }
+  /** El bruto rompió una barricada. */
+  | { t: 'smash'; x: number; z: number }
   | { t: 'throw'; kind: ThrowKind; at: Vec3; v: Vec3 }
   | { t: 'noise'; x: number; z: number; r: number }
   | { t: 'shot'; w: RangedWeaponId; quiet: boolean; to: Vec3 }

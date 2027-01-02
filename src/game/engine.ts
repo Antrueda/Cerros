@@ -28,6 +28,7 @@ import { Mate, mateProfile, showWeapons } from './mate';
 import { FLAG, fine, isPoint, isRow, KINDS, STATES, type AttackKind, type Blow, type Build, type CoopEvent, type Flare, type FoeRow, type MateSnap, type Shared, type Start, type ThrowKind } from './net/protocol';
 import { cleanCode, Room } from './net/room';
 import { surfaceAt } from './foley';
+import { coverSpot, escape, HEARING, hideouts, MIND, rivals, roleOf, soundRate, stepNoise, type Flat, type Role } from './mind';
 import { JUMP_SPEED, loadNpc, PlayerAvatar, STANDING, SWAP, ZIP_REACH, type AvatarState } from './avatar';
 import { NavGrid, type FlowField } from './nav';
 import { GRAB, MANTLE, moveDuration, movePose, type ParkourMove } from './parkour';
@@ -246,9 +247,55 @@ interface Prey {
   /** Lleva la linterna prendida. */
   lit: boolean;
   age: AgeGroup;
+  /** Hasta dónde se oyó su último paso, y cuándo fue. */
+  loud: number;
+  loudAt: number;
+  /** Hacia dónde mira. */
+  face: number;
+  /** La presa es otro enemigo: infectados contra saqueadores. */
+  foe?: EnemyEntity;
+}
+
+/** Lo que un enemigo sabe y se propone. Solo lo usa quien lleva la partida. */
+interface Mind {
+  home: Flat;
+  /** No camina mientras está tranquilo (el de la guía). */
+  still?: boolean;
+  /** A dónde pasea, lo que lleva caminando hacia allá y lo que le falta de pausa. */
+  to: Flat | null;
+  going: number;
+  wait: number;
+  eats: boolean;
+  /** Vista sobre la presa: se revisa varias veces por segundo, no en cada cuadro. */
+  sees: boolean;
+  seesIn: number;
+  /** Segundos sin notar a la presa, y dónde la notó por última vez. */
+  lost: number;
+  seen: Flat;
+  /** Segundos que le quedan de búsqueda y rincones por revisar; `spots` es null hasta que llega. */
+  search: number;
+  spots: Flat[] | null;
+  /** Saqueadores: papel, cobertura, si llegó a tener compañeros y hacia dónde huye. */
+  role: Role;
+  roleIn: number;
+  cover: Flat | null;
+  pack: boolean;
+  flee: Flat | null;
+  fled: boolean;
+  /** Trepador: paciencia para acechar mientras lo miran. */
+  stalk: number;
+  rival: EnemyEntity | null;
+  rivalIn: number;
 }
 
 interface EnemyEntity {
+  mind: Mind;
+  /** Cómo lo ve otro enemigo que lo ataca. */
+  asPrey?: Prey;
+  /** Agachado: comiendo, a cubierto o acechando. */
+  low?: boolean;
+  /** Anda en pelea con otro enemigo: no cuenta como que te descubrieron. */
+  feud?: boolean;
   /** Segundos que le faltan para acabar de salir de una alcantarilla. */
   out?: number;
   /** Suceso de la calle al que pertenece. */
@@ -761,7 +808,7 @@ export class CerrosGameEngine {
   private allyDoing: string | null = null;
   private allyNet: Shared['ally'] | null = null;
   private points: Array<{ id: number; x: number; y: number; z: number; foe: number | null; label: string; mine: boolean; left: number }> = [];
-  private me: Prey = { mate: false, x: 0, y: 0, z: 0, crouching: false, inCover: false, inToxic: false, inSmoke: false, quiet: false, gorra: false, lit: false, age: 'adult' };
+  private me: Prey = { mate: false, x: 0, y: 0, z: 0, crouching: false, inCover: false, inToxic: false, inSmoke: false, quiet: false, gorra: false, lit: false, age: 'adult', loud: 0, loudAt: -9, face: 0 };
   private other: Prey = { ...this.me, mate: true };
   /** A quiénes pueden perseguir ahora los enemigos. */
   /** El vecino que se está salvando. */
@@ -2192,6 +2239,7 @@ export class CerrosGameEngine {
   private besieges(e: EnemyEntity): Gate | null {
     if (!GATES.every((g) => this.gateBlocks(g)) || inYard(e.x, e.z)) return null;
     if (e.type === 'saqueador' && !e.disarmed && !e.prey.inSmoke && this.raiderSeesPlayer(e)) return null;
+    if (e.prey.foe) return null;
     const g = gateFor(GATES, e);
     const dg = Math.hypot(e.x - g.x, e.z - g.z);
     const p = e.prey;
@@ -2282,7 +2330,7 @@ export class CerrosGameEngine {
     const field = this.nav.field(x, y, z);
     this.paths.delete(goal);
     this.paths.set(goal, { cell, at: this.simTime, field });
-    if (this.paths.size > 14) this.paths.delete(this.paths.keys().next().value!);
+    if (this.paths.size > 24) this.paths.delete(this.paths.keys().next().value!);
     return field;
   }
 
@@ -2737,6 +2785,7 @@ export class CerrosGameEngine {
       if (!g.foe) {
         g.foe = this.spawnEnemy('errante', GUIDE_FOE.x, GUIDE_FOE.z, false);
         g.foe.hp = g.foe.maxHp = 40;
+        g.foe.mind.still = true;
       }
       // No se voltea solo: lo que se practica es llegarle por detrás.
       if (g.foe.state === 'patrol') g.foe.yaw = GUIDE_FOE.yaw;
@@ -4004,6 +4053,10 @@ export class CerrosGameEngine {
       fromWave,
       avatar: null,
       track: { x, z, vx: 0, vz: 0, slope: 0 },
+      mind: {
+        home: { x, z }, to: null, going: 0, wait: Math.random() * 4, eats: false, sees: false, seesIn: Math.random() * 0.15, lost: 0, seen: { x, z },
+        search: 0, spots: null, role: 'presiona', roleIn: 0, cover: null, pack: false, flee: null, fled: false, stalk: 5, rival: null, rivalIn: Math.random() * 0.4,
+      },
     };
     this.enemies.push(e);
     void this.dressEnemy(e);
@@ -4763,7 +4816,7 @@ export class CerrosGameEngine {
     for (const e of this.enemies) {
       if (e.state === 'dead') continue;
       const scale = e.rig.root.scale.x * e.rig.body.scale.x;
-      const hit = rayBody(o, d, { x: e.x, y: e.y, z: e.z, yaw: e.yaw, scale, head: e.avatar?.headCenter(_v3) }, headBonus);
+      const hit = rayBody(o, d, { x: e.x, y: e.y, z: e.z, yaw: e.yaw, scale, head: e.avatar?.headCenter(_v3), low: e.low }, headBonus);
       if (hit && hit.t < t) {
         t = hit.t;
         enemy = e;
@@ -4944,6 +4997,8 @@ export class CerrosGameEngine {
     e.hp -= finalDmg;
     e.hitFlash = 0.11;
     e.alert = 1;
+    // El golpe delata de dónde vino, aunque no vea a quien lo dio.
+    e.mind.lost = 0;
     if (e.state === 'patrol' || e.state === 'investigate') e.state = 'chase';
     // Dense blood splatter & spark particles
     this.spawnBurst(e.x, e.y + 1.25, e.z, BLOOD[e.type === 'saqueador' ? 'vivo' : 'infectado'], isCrit ? 20 : 12, 4.2);
@@ -5007,20 +5062,284 @@ export class CerrosGameEngine {
       this.saveBestRecords();
   }
 
-  private alertByNoise(nx: number, nz: number, radius: number) {
+  private alertByNoise(nx: number, nz: number, radius: number, by?: EnemyEntity) {
     if (this.guest) return this.send({ t: 'noise', x: nx, z: nz, r: radius });
     for (const e of this.enemies) {
-      if (e.state === 'dead') continue;
-      if (Math.hypot(e.x - nx, e.z - nz) <= radius) {
-        e.patrolX = nx;
-        e.patrolZ = nz;
+      if (e.state === 'dead' || e === by || (by && !rivals(e.type, by.type))) continue;
+      if (Math.hypot(e.x - nx, e.z - nz) > radius * HEARING[e.type]) continue;
+      if (e.state === 'chase') {
+        // Ya lo había perdido de vista: el ruido le dice por dónde va.
+        if (!e.prey.foe && e.mind.lost > 0) e.mind.seen = { x: nx, z: nz };
+      } else if (e.state === 'patrol' || e.state === 'investigate') {
         if (e.state === 'patrol') {
-          e.state = 'investigate';
           e.alert = Math.max(e.alert, 0.55);
           gameAudio.from(e, (a) => a.enemyAlert(e.type), 2);
+          this.addCallout(e.x, e.y + 2, e.z, '?', 'normal');
         }
+        this.lookInto(e, { x: nx, z: nz }, Math.max(6, e.mind.search));
       }
     }
+  }
+
+  // === Lo que piensan los enemigos ===
+
+  /** Va a mirar qué hay ahí y, al llegar, revisa los rincones cercanos mientras le dure la búsqueda. */
+  private lookInto(e: EnemyEntity, at: Flat, secs: number) {
+    const m = e.mind;
+    e.state = 'investigate';
+    e.hasToken = false;
+    [e.patrolX, e.patrolZ] = [at.x, at.z];
+    m.seen = { x: at.x, z: at.z };
+    m.search = secs;
+    m.spots = null;
+    m.going = m.wait = 0;
+    m.cover = m.flee = m.to = null;
+  }
+
+  /** Dice algo en voz alta: se lee sobre la cabeza y lo entiende quien juega. */
+  private bark(e: EnemyEntity, text: string) {
+    if (Math.hypot(e.x - this.px, e.z - this.pz) > 30) return;
+    this.addCallout(e.x, e.y + 2, e.z, text, 'normal');
+  }
+
+  /** Lo que se le oye al encontrar o perder a alguien. */
+  private moodBark(e: EnemyEntity, found: boolean) {
+    this.bark(e, e.type !== 'saqueador' ? (found ? '!' : '?') : found ? '¡Ahí está!' : '¿Dónde se metió?');
+  }
+
+  /** Lo notó: los suyos que estén cerca van a donde lo vio. Los infectados no se hablan, pero los errantes se siguen. */
+  private callOut(e: EnemyEntity) {
+    const reach = MIND[e.type].call;
+    for (const o of this.enemies) {
+      if (!reach || o === e || o.type !== e.type || (o.state !== 'patrol' && o.state !== 'investigate') || Math.abs(o.y - e.y) > 4 || Math.hypot(o.x - e.x, o.z - e.z) > reach) continue;
+      this.lookInto(o, e.prey, MIND[o.type].search);
+      o.alert = Math.max(o.alert, 0.85);
+    }
+  }
+
+  /** Nota a su presa ahora: los chasqueadores la oyen y los demás la ven. */
+  private senses(e: EnemyEntity, dist: number, dt: number) {
+    const m = e.mind;
+    const p = e.prey;
+    if ((m.seesIn -= dt) <= 0) {
+      m.seesIn = 0.15;
+      m.sees = dist < 34 && this.raiderSeesPlayer(e);
+    }
+    if (dist < 1.4 && Math.abs(p.y - e.y) < 1.6) return true;
+    if (e.type === 'chasqueador' && !p.foe) return this.loudness(p) * HEARING.chasqueador > dist;
+    return m.sees && !(p.inSmoke && dist > 2.6);
+  }
+
+  private loudness(p: Prey) {
+    return this.simTime - p.loudAt < 0.95 ? p.loud : 0;
+  }
+
+  /** Mientras lo persigue puede perderlo de vista. Las hordas saben a dónde van y el Coloso no suelta a nadie. */
+  private losesPrey(e: EnemyEntity, dist: number, dt: number) {
+    const m = e.mind;
+    const p = e.prey;
+    if (this.senses(e, dist, dt) || e.fromWave || e.hunts || p === this.civil) {
+      m.lost = 0;
+      m.seen = { x: p.x, z: p.z };
+      return false;
+    }
+    m.lost += dt;
+    if (m.lost < MIND[e.type].grace) return false;
+    // Alcanzó a ver hacia dónde salió corriendo, no más.
+    if (m.lost - dt < MIND[e.type].grace && !p.foe) m.seen = { x: p.x, z: p.z };
+    m.rival = null;
+    this.lookInto(e, m.seen, MIND[e.type].search);
+    if (p.foe) return true;
+    e.alert = 0.9;
+    this.moodBark(e, false);
+    return true;
+  }
+
+  /** Lo llevó hasta donde creía que estabas: mira, revisa los escondites y, si no aparece nadie, se devuelve. */
+  private searchAround(e: EnemyEntity, dt: number) {
+    const m = e.mind;
+    const left = Math.hypot(e.patrolX - e.x, e.patrolZ - e.z);
+    if (m.spots) m.search -= dt;
+    if (m.wait > 0) {
+      m.wait -= dt;
+      e.yaw += Math.sin(this.simTime * 2.1 + e.id) * 1.7 * dt;
+      return;
+    }
+    m.going += dt;
+    if (left > 1.2 && m.going < 14) {
+      this.stride(e, { x: e.patrolX, z: e.patrolZ }, e.speed * (m.spots ? 0.45 : 0.62), dt);
+      return;
+    }
+    if (!m.spots) {
+      m.spots = hideouts(m.seen, e.y, e, this.activeObstacles, this.canStand(e.y));
+      // A campo abierto no hay rincones: da una vuelta por ahí.
+      for (let i = 0; i < 8 && m.spots.length < 3; i++) {
+        const p = this.spotAround(e, m.seen, 6);
+        if (p) m.spots.push(p);
+      }
+    }
+    const next = m.search > 0 ? m.spots.shift() : undefined;
+    m.going = 0;
+    m.wait = 1 + Math.random();
+    if (next) [e.patrolX, e.patrolZ] = [next.x, next.z];
+    else if (m.search <= 0 || e.type === 'bruto') {
+      e.state = 'patrol';
+      e.alert = Math.min(e.alert, 0.2);
+      m.going = 0;
+      m.to = m.home;
+    }
+  }
+
+  private canStand(y: number) {
+    return (x: number, z: number) => this.nav.free(x, z) && Math.abs(this.nav.floor(x, z) - y) < 0.9;
+  }
+
+  /** Camina hacia un punto fijo mirando por dónde va. */
+  private stride(e: EnemyEntity, to: Flat, speed: number, dt: number) {
+    const res = this.walkStep(e, { x: to.x, y: this.nav.floor(to.x, to.z), z: to.z }, `punto${NavGrid.cell(to.x, to.z)}`, speed * dt, 0.45);
+    e.yaw += Math.atan2(Math.sin(res.yaw - e.yaw), Math.cos(res.yaw - e.yaw)) * Math.min(1, dt * 7);
+    e.x = res.x;
+    e.z = res.z;
+    e.walkPhase += dt * 6;
+  }
+
+  /** Un punto al azar alrededor de otro, al que llega en línea recta. */
+  private spotAround(e: EnemyEntity, at: Flat, reach: number): Flat | null {
+    const a = Math.random() * Math.PI * 2;
+    const r = (0.3 + 0.7 * Math.random()) * reach;
+    const p = { x: at.x + Math.sin(a) * r, z: at.z + Math.cos(a) * r };
+    return this.canStand(e.y)(p.x, p.z) && this.nav.clear(e.x, e.z, p.x, p.z) ? p : null;
+  }
+
+  /** Tranquilo: camina por su zona, se detiene, come o conversa. */
+  private stroll(e: EnemyEntity, dist: number, dt: number) {
+    const m = e.mind;
+    if (m.still) return;
+    // Le pareció ver u oír algo: se queda quieto y se voltea a mirar.
+    if (e.alert > 0.3) {
+      const face = Math.atan2(e.prey.x - e.x, e.prey.z - e.z);
+      e.yaw += Math.atan2(Math.sin(face - e.yaw), Math.cos(face - e.yaw)) * Math.min(1, dt * 2.5);
+      return;
+    }
+    // El vigía de un techo no se baja: barre la calle con la mirada.
+    if (e.y - this.nav.floor(e.x, e.z) > 1.2 || !MIND[e.type].roam) {
+      e.yaw += Math.sin(this.simTime * 0.5 + e.id) * 0.7 * dt;
+      return;
+    }
+    if (dist > 60) return;
+    if (m.wait > 0) {
+      m.wait -= dt;
+      const mate = e.type === 'saqueador' ? this.enemies.find((o) => o !== e && o.type === 'saqueador' && o.state === 'patrol' && Math.hypot(o.x - e.x, o.z - e.z) < 4.5) : undefined;
+      const face = mate ? Math.atan2(mate.x - e.x, mate.z - e.z) : null;
+      if (face !== null) e.yaw += Math.atan2(Math.sin(face - e.yaw), Math.cos(face - e.yaw)) * Math.min(1, dt * 3);
+      else if (!m.eats) e.yaw += Math.sin(this.simTime * 0.8 + e.id) * 0.8 * dt;
+      return;
+    }
+    m.eats = false;
+    if (!m.to) {
+      for (let i = 0; i < 6 && !m.to; i++) {
+        m.to = this.spotAround(e, m.home, MIND[e.type].roam);
+      }
+      m.going = 0;
+      if (!m.to) { m.wait = 3; return; }
+    }
+    m.going += dt;
+    if (Math.hypot(m.to.x - e.x, m.to.z - e.z) > 0.6 && m.going < 40) return this.stride(e, m.to, MIND[e.type].walk, dt);
+    // No pudo volver: se queda por donde llegó.
+    if (m.going >= 40) m.home = { x: e.x, z: e.z };
+    m.to = null;
+    m.wait = 2 + Math.random() * 5;
+    m.eats = e.type === 'errante' && Math.random() < 0.35;
+  }
+
+  /** El grupo se reparte: uno presiona, otro rodea y otro cubre. Quien queda solo y herido se va. */
+  private planRaider(e: EnemyEntity, dt: number) {
+    const m = e.mind;
+    if ((m.roleIn -= dt) > 0) return;
+    m.roleIn = 2.5;
+    const p = e.prey;
+    const team = this.enemies.filter((o) => o.type === 'saqueador' && !o.disarmed && o.state !== 'dead' && o.state !== 'patrol' && o.state !== 'investigate' && Math.hypot(o.x - e.x, o.z - e.z) < 26).map((o) => o.id);
+    if (team.length > 1) m.pack = true;
+    const was = m.role;
+    m.role = roleOf(team, e.id);
+    m.cover = m.role === 'cubre' ? coverSpot(e, p, this.activeObstacles, this.canStand(e.y)) : null;
+    if (m.pack && team.length < 2 && !m.fled && !e.fromWave && e.hp < e.maxHp * 0.6) {
+      m.flee = escape(e, p, this.canStand(e.y));
+      m.fled = true;
+      m.going = 0;
+      if (m.flee) this.bark(e, '¡Me voy!');
+    } else if (team.length > 1 && m.role !== was && m.role !== 'presiona') this.bark(e, m.role === 'rodea' ? '¡Le doy la vuelta!' : '¡Te cubro!');
+  }
+
+  /** Corre lejos; si se salva, se queda allá. */
+  private runAway(e: EnemyEntity, dt: number) {
+    const m = e.mind;
+    m.going += dt;
+    if (m.going < 9 && Math.hypot(m.flee!.x - e.x, m.flee!.z - e.z) > 1) return this.stride(e, m.flee!, e.speed * 1.25, dt);
+    m.flee = null;
+    m.home = { x: e.x, z: e.z };
+    e.state = 'patrol';
+    e.alert = 0.2;
+    m.wait = 3;
+  }
+
+  /** El enemigo del otro bando al que tiene más cerca que a ti. */
+  private rivalOf(e: EnemyEntity, dt: number): EnemyEntity | null {
+    const m = e.mind;
+    const far = (o: EnemyEntity) => Math.hypot(o.x - e.x, o.z - e.z);
+    const fit = (o: EnemyEntity) => o.state !== 'dead' && o.out === undefined && Math.abs(o.y - e.y) < 1.6;
+    if (e.fromWave || e.hunts || e.type === 'jefe' || e.out !== undefined || this.simTime < e.grudge) m.rival = null;
+    else if (m.rival && (!fit(m.rival) || far(m.rival) > 20)) m.rival = null;
+    else if (!m.rival && (m.rivalIn -= dt) <= 0) {
+      m.rivalIn = 0.4;
+      const you = Math.min(...this.preys.map((p) => Math.hypot(p.x - e.x, p.z - e.z)));
+      // Lejos de quien juega se dejan quietos: la pelea tiene que poder verse o aprovecharse.
+      if (you > 45) return null;
+      const reach = Math.min(e.type === 'saqueador' ? 13 : 9, e.state === 'patrol' || e.state === 'investigate' ? Infinity : you * 0.6);
+      const near = this.enemies.filter((o) => rivals(e.type, o.type) && !o.fromWave && fit(o) && far(o) < reach).sort((a, b) => far(a) - far(b))[0];
+      if (near && hasLineOfSight({ x: e.x, y: e.y + 1.35, z: e.z }, { x: near.x, y: near.y + 1.2, z: near.z }, this.activeObstacles)) m.rival = near;
+    }
+    return m.rival;
+  }
+
+  /** El golpe de un enemigo a otro. No da puntos ni munición. */
+  private clash(e: EnemyEntity, foe: EnemyEntity) {
+    if (foe.state === 'dead') return;
+    const d = Math.hypot(foe.x - e.x, foe.z - e.z) || 1;
+    gameAudio.from(foe, (a) => a.meleeHit(e.type === 'bruto'), 2);
+    this.wound(foe, Math.round(e.damage * 1.5), false);
+    this.strike(foe, (foe.x - e.x) / d, (foe.z - e.z) / d, 0.25, 0, [], false);
+    if (this.simTime >= foe.grudge && !foe.fromWave && !foe.hunts && foe.type !== 'jefe') foe.mind.rival = e;
+  }
+
+  /** A quién puede golpear lo que lanza el cuerpo entero. */
+  private inPath(e: EnemyEntity) {
+    return e.prey.foe ? [...this.preys, e.prey] : this.preys;
+  }
+
+  /** Cuánto te ha notado: una pelea entre ellos no cuenta. */
+  private alertOf(e: EnemyEntity) {
+    return e.feud ? Math.min(e.alert, 0.2) : e.alert;
+  }
+
+  /** La barricada que le estorba al bruto. */
+  private barricadeAhead(e: EnemyEntity, reach: number, yaw = e.yaw) {
+    return this.placedBarricades.find((b) => {
+      const [dx, dz] = [b.x - e.x, b.z - e.z];
+      const d = Math.hypot(dx, dz);
+      return d < reach && Math.abs(b.y - e.y) < 1 && (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / (d || 1) > 0.8;
+    });
+  }
+
+  private smash(x: number, z: number) {
+    const i = this.placedBarricades.findIndex((b) => Math.hypot(b.x - x, b.z - z) < 0.3);
+    if (i < 0) return;
+    const [b] = this.placedBarricades.splice(i, 1);
+    this.scene.remove(b.mesh);
+    this.rebuildActiveObstacles();
+    this.spawnBurst(b.x, b.y + 0.5, b.z, 0x9c8b68, 22, 4.6);
+    gameAudio.from(b, (a) => { a.bodyFall(false); a.meleeHit(true); }, 3);
+    if (!this.guest) this.send({ t: 'smash', x, z });
   }
 
   private spawnBurst(x: number, y: number, z: number, colorHex: number, count: number, speed: number, push = { x: 0, z: 0 }) {
@@ -5707,7 +6026,9 @@ export class CerrosGameEngine {
         this.stepSoundAccum += dt * (wantSprint ? 2.4 : this.isCrouching ? 0.9 : 1.55);
         if (this.stepSoundAccum >= 0.72 && this.grounded) {
           this.stepSoundAccum = 0;
-          if (wantSprint) this.alertByNoise(this.px, this.pz, this.perk('tenis') ? 6 : 9);
+          this.me.loud = stepNoise(wantSprint ? 'correr' : this.isCrouching ? 'agachado' : 'andar', surfaceAt(this.district, this.activeObstacles, this.px, this.pz, this.py), (this.perk('tenis') ? 0.67 : 1) * (this.me.quiet ? 0.75 : 1));
+          this.me.loudAt = this.simTime;
+          this.alertByNoise(this.px, this.pz, this.me.loud);
         }
       } else {
         const res = resolveCircleAABB(this.px, this.pz, this.py, 0.44, this.activeObstacles);
@@ -6061,7 +6382,7 @@ export class CerrosGameEngine {
 
     // Adaptive tension soundtrack scaled by combat state & boss presence
     const hasBoss = this.enemies.some((e) => e.state !== 'dead' && e.type === 'jefe');
-    const maxAlert = this.enemies.reduce((acc, e) => (e.state !== 'dead' ? Math.max(acc, e.alert) : acc), 0);
+    const maxAlert = this.enemies.reduce((acc, e) => (e.state !== 'dead' ? Math.max(acc, this.alertOf(e)) : acc), 0);
     const musicTension = hasBoss ? 1.0 : this.phase === 'horde' ? 0.82 : maxAlert >= 0.99 ? 0.78 : maxAlert >= 0.35 ? 0.45 : 0.1;
     gameAudio.updateMusic(dt, musicTension);
     const roofed = this.underRoof();
@@ -6241,7 +6562,7 @@ export class CerrosGameEngine {
       const d = Math.hypot(e.x - this.allyX, e.z - this.allyZ);
       if (
         d < bestD &&
-        (e.alert >= 0.9 || this.phase === 'horde') &&
+        (this.alertOf(e) >= 0.9 || this.phase === 'horde') &&
         this.canHitEnemy({ x: this.allyX, y: this.allyY + 1.35, z: this.allyZ }, e, among)
       ) {
         bestD = d;
@@ -6394,7 +6715,7 @@ export class CerrosGameEngine {
     if (flat >= 62) return;
     e.track.slope = flat < 25 ? this.climbing(e.track, e.y, dt) : 0;
     const punch = e.type === 'saqueador' && !armed ? PUNCHES[e.id % 2] : null;
-    const raised = armed && (e.state === 'windup' || e.state === 'attack' || e.state === 'chase');
+    const raised = armed && !e.low && (e.state === 'windup' || e.state === 'attack' || e.state === 'chase' || e.state === 'investigate');
     e.avatar.update(dt, {
       ...STANDING,
       weapon: armed ? 'shotgun' : 'machete',
@@ -6416,7 +6737,7 @@ export class CerrosGameEngine {
       stumble: e.trip > 0 && e.state !== 'dead' ? 1 - e.trip / TRIP : null,
       vault: e.climb ?? null,
       windup: Boolean(e.leap) && e.state === 'windup',
-      crouching: Boolean(e.leap) && e.state === 'windup',
+      crouching: Boolean(e.low) || (Boolean(e.leap) && e.state === 'windup'),
       grounded: !flying,
       air: flying ? { vy: 9 * (e.stateTimer / e.leap!.secs - 0.5), run: true, ledge: null } : null,
       stagger: e.state === 'stagger' && e.dazed ? 0.42 + 0.08 * Math.sin(this.simTime * 5) : null,
@@ -6908,14 +7229,17 @@ export class CerrosGameEngine {
         continue;
       }
 
-      const prey = this.pickPrey(e);
+      const prey = this.pickPrey(e, dt);
+      const m = e.mind;
+      e.low = false;
       const dxP = prey.x - e.x;
       const dzP = prey.z - e.z;
       const distP = Math.hypot(dxP, dzP) || 0.01;
       const dotP = (dxP * Math.sin(e.yaw) + dzP * Math.cos(e.yaw)) / distP;
 
       if (e.state === 'patrol' || e.state === 'investigate') {
-        const rate = computeDetectionRate({
+        const near = this.senses(e, distP, dt);
+        const seen = computeDetectionRate({
           dist: distP,
           isCrouching: prey.crouching,
           inCover: prey.inCover,
@@ -6928,10 +7252,18 @@ export class CerrosGameEngine {
           isNight,
           dark: this.blackout() && !prey.lit,
         });
-        e.alert = THREE.MathUtils.clamp(e.alert + rate * (rate > 0 && prey.gorra ? 0.9 : 1) * dt, 0, 1);
-        if (e.alert >= 1) {
+        // Detrás de un muro no se ve, y el chasqueador solo oye.
+        const rate = e.type === 'chasqueador' ? soundRate(this.loudness(prey), distP) : near ? seen : Math.min(seen, -0.4);
+        // Mientras busca sigue atento.
+        e.alert = THREE.MathUtils.clamp(e.alert + rate * (rate > 0 && prey.gorra ? 0.9 : 1) * dt, e.state === 'investigate' ? Math.min(e.alert, 0.4) : 0, 1);
+        if (prey.foe || e.alert >= 1) {
           e.state = 'chase';
+          m.lost = 0;
           gameAudio.from(e, (a) => a.enemyAlert(e.type), 2);
+          if (!prey.foe) {
+            this.moodBark(e, true);
+            this.callOut(e);
+          }
         }
       }
 
@@ -6945,21 +7277,10 @@ export class CerrosGameEngine {
         if (e.rig.laserLine) e.rig.laserLine.visible = false;
         if (e.stateTimer <= 0) e.state = 'chase';
       } else if (e.state === 'patrol') {
-        e.yaw += dt * 0.25;
+        this.stroll(e, distP, dt);
+        e.low = m.eats && m.wait > 0;
       } else if (e.state === 'investigate') {
-        const tx = e.patrolX - e.x;
-        const tz = e.patrolZ - e.z;
-        const td = Math.hypot(tx, tz);
-        if (td > 1.2) {
-          const to = { x: e.patrolX, y: this.nav.floor(e.patrolX, e.patrolZ), z: e.patrolZ };
-          const res = this.walkStep(e, to, `ruido${NavGrid.cell(to.x, to.z)}`, e.speed * 0.55 * dt, 0.45);
-          e.yaw = res.yaw;
-          e.x = res.x;
-          e.z = res.z;
-          e.walkPhase += dt * 6;
-        } else {
-          e.state = 'patrol';
-        }
+        this.searchAround(e, dt);
       } else if (e.state === 'windup') {
         e.stateTimer -= dt;
         this.telegraph(e, distP);
@@ -6980,6 +7301,8 @@ export class CerrosGameEngine {
             e.chargeVx = e.chargeVz = 0;
           } else if (e.type === 'saqueador' && !e.disarmed) {
             gameAudio.from(e, (a) => a.gunshot('raider'), 6);
+            // El disparo llama a los infectados: se puede usar en su contra.
+            if (!e.fromWave) this.alertByNoise(e.x, e.z, 18, e);
             if (distP < 22 && this.raiderSeesPlayer(e)) this.assault(e, 'tiro');
           } else if (e.type === 'bruto') {
             e.chargeVx = Math.sin(e.yaw) * 11.5;
@@ -6994,7 +7317,7 @@ export class CerrosGameEngine {
         if (e.leap) {
           Object.assign(e, leapAt(e.leap, 1 - Math.max(0, e.stateTimer) / e.leap.secs));
           if (e.stateTimer <= 0) {
-            for (const p of this.preys) if (Math.hypot(p.x - e.x, p.z - e.z) < 1.7 && this.canStrike(e, p)) this.assault(e, 'embiste', p);
+            for (const p of this.inPath(e)) if (Math.hypot(p.x - e.x, p.z - e.z) < 1.7 && this.canStrike(e, p)) this.assault(e, 'embiste', p);
             gameAudio.from(e, (a) => a.bodyFall(false));
           }
         }
@@ -7002,7 +7325,9 @@ export class CerrosGameEngine {
           const res = resolveCircleAABB(e.x + e.chargeVx * dt, e.z + e.chargeVz * dt, e.y, 0.58, this.activeObstacles);
           e.x = res.x;
           e.z = res.z;
-          for (const p of this.preys) {
+          const wall = this.barricadeAhead(e, 1.9);
+          if (wall) this.smash(wall.x, wall.z);
+          for (const p of this.inPath(e)) {
             if (e.stateTimer <= 0 || Math.hypot(p.x - e.x, p.z - e.z) >= 1.55 || (p === this.me && this.dodgeTimer > 0) || !this.canStrike(e, p)) continue;
             this.assault(e, 'embiste', p);
             e.stateTimer = 0;
@@ -7017,31 +7342,53 @@ export class CerrosGameEngine {
       } else if (e.state === 'recover') {
         e.stateTimer -= dt;
         if (e.stateTimer <= 0) e.state = 'chase';
-      } else if (e.state === 'chase') {
+      } else if (e.state === 'chase' && m.flee) {
+        this.runAway(e, dt);
+      } else if (e.state === 'chase' && !this.losesPrey(e, distP, dt)) {
         const targetShelter = this.besieges(e);
         let tx = targetShelter ? targetShelter.x + targetShelter.nx * 0.95 : prey.x;
         // Los separadores de afuera dejan un solo paso: se golpea desde ahí.
         let tz = targetShelter ? targetShelter.z + targetShelter.nz * 0.95 : prey.z;
-        // Tactical flanking for human raiders when engaging the player
-        if (e.type === 'saqueador' && !e.disarmed && !targetShelter && distP < 17 && distP > 6.5) {
+        const gunner = e.type === 'saqueador' && !e.disarmed && !targetShelter;
+        if (gunner) this.planRaider(e, dt);
+        else m.cover = null;
+        if (gunner && m.cover) {
+          tx = m.cover.x;
+          tz = m.cover.z;
+        } else if (gunner && m.role === 'rodea' && distP < 17 && distP > 6.5) {
           const flank = computeFlankTarget(e.x, e.z, prey.x, prey.z, e.id % 2 === 0 ? 1 : -1, 9.2);
           tx = flank.x;
           tz = flank.z;
         }
-        if (!targetShelter && !this.nav.clear(e.x, e.z, tx, tz)) {
+        // Mientras lo miran, el trepador da vueltas agachado; salta cuando le dan la espalda o se cansa de esperar.
+        const watched = (-dxP * Math.sin(prey.face) - dzP * Math.cos(prey.face)) / distP > 0.45;
+        const lurks = e.type === 'trepador' && !e.fromWave && !targetShelter && !prey.foe && distP > 4 && distP < 13 && watched && m.stalk > 0;
+        if (e.type === 'trepador') m.stalk = lurks ? m.stalk - dt : Math.min(5, m.stalk + dt * 0.3);
+        if (lurks) {
+          const ring = computeFlankTarget(e.x, e.z, prey.x, prey.z, e.id % 2 === 0 ? 1 : -1, 9);
+          tx = ring.x;
+          tz = ring.z;
+          e.low = true;
+        }
+        if (!targetShelter && !m.cover && !this.nav.clear(e.x, e.z, tx, tz)) {
           tx = prey.x;
           tz = prey.z;
         }
         const d = Math.hypot(tx - e.x, tz - e.z);
         let faceYaw = targetShelter ? Math.atan2(targetShelter.nx ? targetShelter.x - e.x : tx - e.x, targetShelter.z - e.z) : Math.atan2(dxP, dzP);
 
-        const attackRange = targetShelter ? (e.type === 'jefe' ? 2.7 : 1.85) : e.type === 'saqueador' && !e.disarmed ? 13.5 : e.type === 'bruto' ? 6.8 : e.type === 'jefe' ? 2.7 : 1.85;
+        const attackRange = targetShelter ? (e.type === 'jefe' ? 2.7 : 1.85) : gunner ? (m.role === 'presiona' ? 7.5 : 13.5) : e.type === 'bruto' ? 6.8 : e.type === 'jefe' ? 2.7 : 1.85;
         const raiderBlind = !targetShelter && e.type === 'saqueador' && !e.disarmed && (prey.inSmoke || !this.raiderSeesPlayer(e));
         // De cerca hay que poder tocarte, y el bruto necesita pista libre para embestir.
         const outOfReach = !targetShelter && (e.type !== 'saqueador' || e.disarmed) &&
-          (Boolean(e.climb) || !this.canStrike(e) || (e.type === 'bruto' && distP > 2.2 && !this.nav.clear(e.x, e.z, prey.x, prey.z)));
+          (Boolean(e.climb) || !this.canStrike(e) || (e.type === 'bruto' && distP > 2.2 && !this.nav.clear(e.x, e.z, prey.x, prey.z) && !this.barricadeAhead(e, 5, Math.atan2(dxP, dzP))));
+        // A cubierto: se asoma a disparar y se agacha mientras recarga.
+        const posted = m.cover !== null && d < 0.7;
+        const shoots = gunner && distP < 15 && !raiderBlind && e.attackCooldown <= 0 && (e.hasToken || acquireAttackToken(activeTokens, 3));
+        e.low ||= posted && !raiderBlind && e.attackCooldown > 0.4;
+        const relocates = gunner && !shoots && d > 0.7 && (m.cover !== null || (m.role === 'rodea' && distP < 17 && distP > 6.5));
         const rise = Math.abs(prey.y - e.y);
-        if (e.type === 'trepador' && !targetShelter && e.attackCooldown <= 0 && e.trip <= 0 && !e.climb && distP < 24 && (rise > 1.2 || (distP > 3 && distP < 8))) {
+        if (e.type === 'trepador' && !lurks && !targetShelter && e.attackCooldown <= 0 && e.trip <= 0 && !e.climb && distP < 24 && (rise > 1.2 || (distP > 3 && distP < 8))) {
           e.leap = planLeap(e, prey, this.activeObstacles);
           e.attackCooldown = 0.5;
           if (e.leap) {
@@ -7053,10 +7400,10 @@ export class CerrosGameEngine {
         }
         if (e.leap) {
           // Ya se agachó: no da un paso más.
-        } else if ((e.type === 'saqueador' && !targetShelter ? distP : d) > attackRange || raiderBlind || (outOfReach && d > 0.9)) {
+        } else if (relocates || lurks || (!shoots && !posted && (e.type === 'saqueador' && !targetShelter ? distP : d) > attackRange) || raiderBlind || (outOfReach && d > 0.9)) {
           if (e.trip <= 0 && e.type !== 'saqueador' && (e.tripIn -= dt) < 0 && !e.climb && distP > 3.2) this.tripUp(e);
-          const spd = e.speed * e.shamble.pace * floodSlow * stairPace(e.track.slope) * (e.trip > 0 ? 0.35 : 1);
-          const res = this.walkStep(e, { x: tx, y: targetShelter ? 0 : prey.y, z: tz }, targetShelter?.id ?? (prey.mate ? 'socio' : prey === this.civil ? 'vecino' : 'jugador'), spd * dt, e.type === 'jefe' ? 0.68 : 0.45);
+          const spd = e.speed * e.shamble.pace * floodSlow * stairPace(e.track.slope) * (e.trip > 0 ? 0.35 : 1) * (lurks ? 0.55 : 1);
+          const res = this.walkStep(e, { x: tx, y: targetShelter ? 0 : m.cover ? e.y : prey.y, z: tz }, targetShelter?.id ?? (m.cover ? `punto${NavGrid.cell(tx, tz)}` : prey.foe ? `rival${prey.foe.id}` : prey.mate ? 'socio' : prey === this.civil ? 'vecino' : 'jugador'), spd * dt, e.type === 'jefe' ? 0.68 : 0.45);
           // El vigía no se baja de su techo por perseguir a nadie.
           if (e.type !== 'saqueador' || e.y - floorUnder(res.x, res.z, e.y + 0.4, this.activeObstacles) < 1.2) {
             e.x = res.x;
@@ -7070,6 +7417,8 @@ export class CerrosGameEngine {
             activeTokens++;
           }
           e.state = 'windup';
+          // Embiste derecho hacia su presa, aunque viniera rodeando la barricada.
+          if (e.type === 'bruto' && !targetShelter) e.yaw = Math.atan2(dxP, dzP);
           e.stateTimer = e.type === 'jefe' ? 0.72 : e.type === 'bruto' ? 0.65 : e.type === 'saqueador' && !e.disarmed ? 0.78 : 0.44;
         }
         // Gira en vez de saltar de un ángulo a otro.
@@ -7242,7 +7591,7 @@ export class CerrosGameEngine {
 
     for (const e of this.enemies) {
       if (e.state === 'dead') continue;
-      if (e.alert > maxAlert) maxAlert = e.alert;
+      maxAlert = Math.max(maxAlert, this.alertOf(e));
       // Show compact posture/HP bars for engaged/damaged/staggered enemies in front of camera
       if (e.hp < e.maxHp || e.posture < e.maxPosture || e.state === 'stagger' || e.disarmed) {
         _proj.set(e.x, e.y + (e.type === 'bruto' ? 2.55 : 2.15), e.z).project(this.camera);
@@ -7421,7 +7770,7 @@ export class CerrosGameEngine {
       playerX: this.px,
       playerZ: this.pz,
       playerYaw: this.pYaw,
-      enemiesMinimap: this.enemies.filter((e) => e.state !== 'dead').map((e) => ({ x: e.x, z: e.z, type: e.type, alert: e.alert })),
+      enemiesMinimap: this.enemies.filter((e) => e.state !== 'dead').map((e) => ({ x: e.x, z: e.z, type: e.type, alert: this.alertOf(e) })),
       lootMinimap: this.lootNodes
         // La ropa y los alijos raros solo salen en el mapa de cerca o con una pista: encontrarlos es cosa de explorar.
         .filter((l) => !l.collected && ((!l.garment && !l.rare) || cacheKnown(l.id, this.collected, this.foundNotes) || Math.hypot(l.x - this.px, l.z - this.pz) < 12))
@@ -7596,7 +7945,7 @@ export class CerrosGameEngine {
     const dead = e.state === 'dead';
     return [
       e.id, KINDS.indexOf(e.type), e.x, e.y, e.z, e.yaw, STATES.indexOf(e.state), Math.max(0, e.stateTimer), e.hp, e.maxHp, e.posture, e.alert,
-      (e.fromWave ? FLAG.wave : 0) | (e.disarmed ? FLAG.disarmed : 0) | (e.dazed ? FLAG.dazed : 0) | (e.prey.mate ? FLAG.onGuest : 0),
+      (e.fromWave ? FLAG.wave : 0) | (e.low ? FLAG.low : 0) | (e.feud ? FLAG.feud : 0) | (e.disarmed ? FLAG.disarmed : 0) | (e.dazed ? FLAG.dazed : 0) | (e.prey.mate ? FLAG.onGuest : 0),
       Math.max(0, e.trip), e.errand ?? 0, (dead ? e.fall : e.leap ?? e.climb) ?? 0,
     ];
   }
@@ -7776,7 +8125,11 @@ export class CerrosGameEngine {
       if (this.simTime < e.holdUntil) { e.hp = Math.min(e.hp, hp); continue; }
       if (flags & FLAG.disarmed) this.unarm(e);
       const near = Math.hypot(x - this.px, z - this.pz) < 45;
-      if (near && state === 'chase' && (e.state === 'patrol' || e.state === 'investigate')) gameAudio.from({ x, y, z }, (a) => a.enemyAlert(e.type), 2);
+      e.low = Boolean(flags & FLAG.low);
+      e.feud = Boolean(flags & FLAG.feud);
+      const calm = e.state === 'patrol' || e.state === 'investigate';
+      if (near && state === 'chase' && calm) gameAudio.from({ x, y, z }, (a) => a.enemyAlert(e.type), 2);
+      if (!e.feud && (calm ? state === 'chase' : state === 'investigate')) this.moodBark(e, calm);
       if (near && state === 'attack' && e.state === 'windup' && e.type === 'saqueador' && !e.disarmed) gameAudio.from({ x, y, z }, (a) => a.gunshot('raider'), 6);
       e.state = state;
       e.stateTimer = timer;
@@ -7834,12 +8187,12 @@ export class CerrosGameEngine {
   private lookAround(inToxic: boolean) {
     Object.assign(this.me, {
       x: this.px, y: this.py, z: this.pz, crouching: this.isCrouching, inCover: this.inCover, inToxic, inSmoke: this.inSmokeCloud,
-      quiet: this.unlockedSkills.includes('stealth_steps'), gorra: this.perk('gorra'), lit: this.flashlightOn, age: this.profile.ageGroup,
+      quiet: this.unlockedSkills.includes('stealth_steps'), gorra: this.perk('gorra'), lit: this.flashlightOn, age: this.profile.ageGroup, face: this.pYaw,
     });
     this.preys = this.down > 0 ? [] : [this.me];
     if (this.mateHere) {
       const s = this.mate!.now!;
-      Object.assign(this.other, { x: s.x, y: s.y, z: s.z, lit: s.beam !== null, ...s.seen });
+      Object.assign(this.other, { x: s.x, y: s.y, z: s.z, face: s.yaw, lit: s.beam !== null, ...s.seen });
       if (!s.down) this.preys.push(this.other);
     }
     const c = this.inDanger();
@@ -7854,7 +8207,16 @@ export class CerrosGameEngine {
   }
 
   /** Persigue al más cercano, y por un rato a quien le acaba de pegar. */
-  private pickPrey(e: EnemyEntity): Prey {
+  private pickPrey(e: EnemyEntity, dt = 0): Prey {
+    const rival = this.rivalOf(e, dt);
+    e.feud = rival !== null;
+    if (rival) return (e.prey = Object.assign((rival.asPrey ??= { ...this.me, mate: false, crouching: false, inCover: false, inToxic: false, inSmoke: false, foe: rival }), { x: rival.x, y: rival.y, z: rival.z }));
+    if (e.prey.foe) {
+      // Se acabó la pelea: no por eso sabe dónde estás tú.
+      e.prey = this.preys[0];
+      e.alert = Math.min(e.alert, 0.5);
+      if (e.state === 'chase' && this.simTime >= e.grudge) this.lookInto(e, e, 5);
+    }
     if (e.hunts && this.preys.includes(this.civil) && this.simTime >= e.grudge) return (e.prey = this.civil);
     // En la calle solo atacan al vecino los que vienen por él; los demás no lo matan por pasar cerca.
     const preys = this.street ? this.preys.filter((p) => p !== this.civil) : this.preys;
@@ -7871,7 +8233,8 @@ export class CerrosGameEngine {
 
   /** El ataque alcanza a su presa. Si es el otro, se resuelve en su pantalla: ahí se sabe si lo esquivó. */
   private assault(e: EnemyEntity, how: AttackKind, p = e.prey) {
-    if (p === this.civil) this.hurtCivil(e);
+    if (p.foe) this.clash(e, p.foe);
+    else if (p === this.civil) this.hurtCivil(e);
     else if (p.mate) this.send({ t: 'attack', id: e.id, how });
     else this.suffer(e, how);
   }
@@ -8050,7 +8413,13 @@ export class CerrosGameEngine {
       }
       case 'build': if (isPoint(ev.b)) this.putBuild(ev.b, true); return;
       case 'throw': if (isPoint(ev.at) && isPoint(ev.v)) this.toss(ev.kind, this.projectileMesh(ev.kind), ev.at, ev.v, false); return;
-      case 'noise': if (!this.guest) this.alertByNoise(ev.x, ev.z, Math.min(60, ev.r)); return;
+      case 'noise':
+        if (this.guest) return;
+        // Lo más suave son pasos; un disparo ya lo lleva hasta ahí la alarma.
+        Object.assign(this.other, { loud: Math.min(60, ev.r), loudAt: this.simTime });
+        this.alertByNoise(ev.x, ev.z, Math.min(60, ev.r));
+        return;
+      case 'smash': if (this.guest) this.smash(ev.x, ev.z); return;
       case 'shot': {
         const m = this.mate;
         if (!isPoint(ev.to) || Math.hypot(m.x - this.px, m.z - this.pz) > 60) return;
