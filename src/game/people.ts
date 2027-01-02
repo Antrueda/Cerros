@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { loadNpc, STANDING, type PlayerAvatar } from './avatar';
 import { CHORES, helped, MISSIONS, nextChore, pointId, SURVIVORS, whereIs, type Chore, type PersonId, type Survivor } from './survivors';
+import { guardPost } from './story';
 import type { ZoneId } from './rules';
 import type { DistrictId } from './types';
 
@@ -18,6 +19,8 @@ interface Member {
   /** Sentado o a punto de sentarse: entra y sale en línea recta. */
   seat: 'no' | 'entra' | 'puesto' | 'sale';
   tools: Map<string, THREE.Object3D>;
+  /** Arma de quien está de guardia en el muro. */
+  gun: THREE.Group | null;
 }
 
 /** Lo que el motor presta para moverse por el refugio. */
@@ -25,6 +28,9 @@ export interface Yard {
   zones: readonly ZoneId[];
   /** Hay horda: todos se agachan donde estén. */
   alarm: boolean;
+  /** La última noche: todos suben al muro. Dice a quién apunta quien está ahí, si ve a alguien. */
+  guard: ((id: PersonId) => { x: number; y: number; z: number } | null) | null;
+  gun: THREE.Group;
   /** A quién se le está hablando. */
   talking: string | null;
   walk(who: { x: number; z: number }, to: { x: number; z: number }, goal: string, step: number): { x: number; z: number; yaw: number };
@@ -39,6 +45,8 @@ export class People {
   private things = new Map<string, { mesh: THREE.Group; lit?: THREE.Object3D }>();
   private district: DistrictId = 'centro';
   private gone = false;
+  /** Están de guardia en el muro. */
+  private posted = false;
 
   enter(district: DistrictId) {
     this.clear();
@@ -55,10 +63,29 @@ export class People {
     this.things.set(id, made);
   }
 
+  /** Cada quien a su puesto en el muro, apuntando afuera. */
+  private stand(who: Member, s: Survivor, dt: number, far: number, done: ReadonlySet<string>, yard: Yard) {
+    const at = guardPost(s.id, done);
+    if (!who.gun) who.root.add((who.gun = yard.gun.clone()));
+    who.gun.visible = true;
+    Object.assign(who, { x: at.x, z: at.z, seat: 'no', left: 0 });
+    for (const t of who.tools.values()) t.visible = false;
+    const foe = yard.guard!(s.id);
+    const want = foe ? Math.atan2(foe.x - at.x, foe.z - at.z) : Math.PI;
+    who.yaw += Math.atan2(Math.sin(want - who.yaw), Math.cos(want - who.yaw)) * Math.min(1, dt * 8);
+    who.root.position.set(at.x, at.y, at.z);
+    who.root.rotation.y = who.yaw;
+    who.root.children[0].visible = false;
+    who.avatar?.setFar(far > 18);
+    const gunDir = foe ? { x: foe.x - at.x, y: foe.y + 1.2 - at.y - 1.4, z: foe.z - at.z } : { x: Math.sin(who.yaw), y: -0.35, z: Math.cos(who.yaw) };
+    who.avatar?.update(dt, { ...STANDING, weapon: 'shotgun', gunRaised: true, yaw: who.yaw, gunDir }, who.gun);
+  }
+
   /** Dónde está alguien ahora mismo, también si anda de un oficio a otro. */
   place(s: Survivor, done: ReadonlySet<string>): { x: number; y?: number; z: number } | null {
     const at = whereIs(s, this.district, done, this.leaving);
     const who = this.cast.get(s.id);
+    if (at && this.posted && this.settled(s, done)) return guardPost(s.id, done);
     return at && who && this.settled(s, done) ? { x: who.x, y: at.y, z: who.z } : at;
   }
 
@@ -115,6 +142,7 @@ export class People {
   /** Devuelve si alguien cambió de lugar. */
   update(dt: number, time: number, px: number, pz: number, done: ReadonlySet<string>, yard: Yard): boolean {
     let moved = false;
+    this.posted = yard.guard !== null;
     for (const s of SURVIVORS) {
       if (this.leaving.has(s.id) && Math.hypot(s.at.x - px, s.at.z - pz) > 26) { this.leaving.delete(s.id); moved = true; }
       const home = this.settled(s, done);
@@ -124,7 +152,7 @@ export class People {
       if (far > SEEN || !at) { if (who) who.root.visible = false; continue; }
       if (!who) {
         const post = whereIs(s, this.district, done, this.leaving)!;
-        who = { avatar: null, root: new THREE.Group(), yaw: post.yaw, x: post.x, z: post.z, chore: nextChore(s.id, -1, yard.zones), left: 0, seat: 'no', tools: new Map() };
+        who = { avatar: null, root: new THREE.Group(), yaw: post.yaw, x: post.x, z: post.z, chore: nextChore(s.id, -1, yard.zones), left: 0, seat: 'no', tools: new Map(), gun: null };
         this.cast.set(s.id, who);
         who.root.add(ring());
         this.group.add(who.root);
@@ -137,6 +165,11 @@ export class People {
         }).catch((err) => console.warn(`No se pudo cargar a ${s.name}`, err));
       }
       who.root.visible = true;
+      if (home && yard.guard) { this.stand(who, s, dt, far, done, yard); continue; }
+      if (who.gun?.visible) {
+        who.gun.visible = false;
+        Object.assign(who, { x: s.home.x, z: s.home.z, yaw: s.home.yaw, chore: nextChore(s.id, -1, yard.zones) });
+      }
       const talking = yard.talking === s.name;
       const near = far < 2.4 || talking;
       const from = { x: who.x, z: who.z };
@@ -235,7 +268,7 @@ function kit() {
 }
 
 /** Aro verde en el piso: aquí hay algo que hacer. */
-function ring() {
+export function ring() {
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.78, 24), new THREE.MeshBasicMaterial({ color: 0x8fd18a, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false }));
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.07;

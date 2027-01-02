@@ -1,7 +1,8 @@
 import React from 'react';
-import { BookOpen, Check, HandHeart, Lock, MapPin, X } from 'lucide-react';
+import { BookOpen, Check, HandHeart, Lock, MapPin, RadioTower, X } from 'lucide-react';
 import { STORY_NOTES } from '../game/rules';
 import { MISSIONS, pointId, SURVIVORS } from '../game/survivors';
+import { chapter, PIECE_LIST, PIECES } from '../game/story';
 import type { DistrictId } from '../game/types';
 
 const PLACE: Record<DistrictId, string> = { centro: 'Centro', chapinero: 'Chapinero', monserrate: 'Monserrate', bolivar: 'Ciudad Bolívar' };
@@ -9,10 +10,19 @@ const PLACE: Record<DistrictId, string> = { centro: 'Centro', chapinero: 'Chapin
 interface JournalModalProps {
   foundNotes: string[];
   done: string[];
+  story: boolean;
   onClose: () => void;
 }
 
-export const JournalModal: React.FC<JournalModalProps> = ({ foundNotes, done, onClose }) => {
+export const JournalModal: React.FC<JournalModalProps> = ({ foundNotes, done, story, onClose }) => {
+  const c = chapter(new Set(done));
+  const steps: Array<[string, boolean]> = [
+    ['Contestar la voz en el radio del refugio', done.includes('his_voz')],
+    ...PIECE_LIST.map((d): [string, boolean] => [`Conseguir ${PIECES[d].name} en ${PLACE[d]}: ${MISSIONS[d].title.toLowerCase()}`, done.includes(`pie_${d}`)]),
+    ['Encender las fogatas y armar la antena en Monserrate', done.includes('his_antena')],
+    ['Aguantar la última noche con la señal al aire', done.includes('his_noche')],
+    ['Elegir qué transmitir', c === 'libre'],
+  ];
   const met = SURVIVORS.filter((s) => done.includes(`hab_${s.id}`));
   const home = SURVIVORS.filter((s) => done.includes(`sob_${s.id}`)).length;
   return (
@@ -39,6 +49,12 @@ export const JournalModal: React.FC<JournalModalProps> = ({ foundNotes, done, on
         </div>
 
         <div className="flex-1 overflow-y-auto short:overflow-visible px-6 py-4 grid sm:grid-cols-2 gap-3.5">
+          {story && <>
+            <h3 className="sm:col-span-2 text-sm font-bold text-[#f4efe3] flex items-center gap-2"><RadioTower className="w-4 h-4 text-[#f0c05e]" /> La señal</h3>
+            <ol className="sm:col-span-2 p-3 rounded border bg-[#221e16] border-[#d99f38]/50 text-xs text-[#dcd5c6] space-y-1">
+              {steps.map(([text, ok]) => <li key={text} className="flex items-center gap-2"><Check className={`w-3.5 h-3.5 shrink-0 ${ok ? 'text-[#9fe08a]' : 'opacity-15'}`} /><span className="sr-only">{ok ? 'Hecho:' : 'Pendiente:'}</span>{text}</li>)}
+            </ol>
+          </>}
           <h3 className="sm:col-span-2 text-sm font-bold text-[#f4efe3] flex items-center gap-2">
             <HandHeart className="w-4 h-4 text-[#9fe08a]" /> Encargos · {home} de {SURVIVORS.length} personas en el refugio
           </h3>

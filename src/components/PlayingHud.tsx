@@ -381,7 +381,7 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
             <div className="flex items-center justify-between gap-4 text-[11px] text-[#c7bfb0]">
               <span className="truncate">{hud.zoneName}</span>
               <span className="font-mono-num text-[#e0a63b] shrink-0">
-                Oleada {hud.wave}/{hud.maxWaves}
+                Oleada {hud.wave}{hud.maxWaves ? `/${hud.maxWaves}` : ''}
               </span>
             </div>
             <div className="mt-1 flex items-center justify-between gap-3">
@@ -530,6 +530,15 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
               <span className="font-mono-num text-[#ffd36b] shrink-0">{hud.goal.dist} m</span>
             </div>
           )}
+          {hud.side && (
+            <div className="px-2.5 py-0.5 rounded-full bg-[#141614]/75 text-[11px] text-[#cfe3c8] flex items-center gap-1.5 max-w-full">
+              <svg viewBox="-8 -8 16 16" className="w-3 h-3 shrink-0" style={{ transform: `rotate(${hud.side.angle}deg)` }} aria-hidden="true">
+                <path d="M0 -7 L5.5 6 L0 3 L-5.5 6 Z" fill="#9fe08a" />
+              </svg>
+              <span className="truncate">{hud.side.label}</span>
+              <span className="font-mono-num shrink-0">{hud.side.dist} m</span>
+            </div>
+          )}
           {hud.talk && (
             <div role="status" className="w-full max-w-lg px-4 py-2.5 rounded bg-[#141614]/92 border-l-4 border-[#9fe08a] text-[#f4efe3]">
               <div className="text-xs font-bold text-[#9fe08a]">{hud.talk.name}</div>
@@ -675,8 +684,9 @@ export const PlayingHud: React.FC<PlayingHudProps> = ({
                 />
               ))}
               </g></g>
+              {hud.storyMinimap.map((p, i) => <circle key={i} cx={p.x - hud.playerX} cy={p.z - hud.playerZ} r="2.6" fill="none" stroke="#ffd36b" strokeWidth="1.4" clipPath="url(#radar)" />)}
               {/* Los pasos y la meta se quedan en el borde cuando están lejos. */}
-              {[...hud.passagesMinimap.map((p) => ({ ...p, c: '#6fe0b0' })), ...(hud.goal ? [{ ...hud.goal, c: '#ffd36b' }] : [])].map((p, i) => {
+              {[...hud.passagesMinimap.map((p) => ({ ...p, c: '#6fe0b0' })), ...(hud.side ? [{ ...hud.side, c: '#9fe08a' }] : []), ...(hud.goal ? [{ ...hud.goal, c: '#ffd36b' }] : [])].map((p, i) => {
                 const dx = p.x - hud.playerX;
                 const dz = p.z - hud.playerZ;
                 const k = Math.min(1, 40 / Math.max(1, Math.hypot(dx, dz)));

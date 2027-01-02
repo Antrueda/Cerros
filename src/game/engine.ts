@@ -101,6 +101,7 @@ import type {
   EnemyAIState,
   EnemyBarIndicator,
   EnemyType,
+  GameMode,
   MeleeWeaponId,
   FloatingCallout,
   GameScreen,
@@ -139,14 +140,16 @@ import { finisherFall, type Fall } from './falls';
 import { DODGES, FINISHERS, finisherSecs, isBlade, pickDodge, pickShamble, PUNCHES, swingContact, swingPose, SWINGS, type DodgeKind, type Finisher, type Shamble, type Swing } from './combat';
 import { People } from './people';
 import { LEAP_WARNING, leapAt, planLeap, type Leap } from './trepador';
-import { cableRuns, cacheKnown, CLUES, cornerObstacles, goalsFor, helped, isProgress, MISSION_PH, missionObstacles, MISSIONS, nextGoal, payErrand, pointId, SURVIVORS, type PersonId, type Survivor } from './survivors';
+import { cableRuns, cacheKnown, CLUES, cornerObstacles, goalsFor, helped, isProgress, MISSION_PH, missionObstacles, MISSIONS, nextGoal, payErrand, pointId, SURVIVORS, type Goal, type PersonId, type Survivor } from './survivors';
 import { wetGround, type WetGround } from './wetGround';
 import { AutoQuality, JUDGE_EVERY, liveQuality, QUALITY, QUALITY_LEVELS, type QualityChoice, type QualityLevel } from './quality';
 import { GUIDE, GUIDE_FOE, GUIDE_REST } from './guide';
 import { HordeCast } from './hordeCast';
 import { StreetCast } from './streetCast';
 import { BLACKOUT, CARAVAN, caravanRoute, holdsHorde, MOST_TRADES, person, pickStreet, rescued, RESCUE, SEWER, spotNear, streetText, tradeOf, type Spot, type StreetEvent, type StreetKind } from './street';
-import { ALLEY_SPAWNS, CIVIL, CIVIL_NAME, gateFor, GOALS, goalOf, goalText, goalWon, SIREN, startGoal, twoGates, type CivilState, type HordeGoal } from './hordes';
+import { ALLEY_SPAWNS, CIVIL, CIVIL_NAME, gateFor, GOALS, goalOf, goalText, goalWon, SIGNAL, SIREN, startGoal, startNight, stepSignal, twoGates, type CivilState, type HordeGoal, type SignalState } from './hordes';
+import { BEATS, calm, chapter, guardPost, MAST, neighbors, pieceOut, PIECES, RADIO, storyGoals, storyObstacles, type Ending, type Line } from './story';
+import { StoryCast } from './storyCast';
 import { firstPad, menuBack, menuMove, menuPress, PAD, PadButtons, stick } from './pad';
 import { BUS } from './traffic';
 import { loadVehicles, type VehicleVisual } from './vehicles';
@@ -154,6 +157,13 @@ import { buildBogotaWorld, CABLE_SIDE, type BuiltWorld } from './worldBuilder';
 
 const STORAGE_BEST_KEY = 'cerros_ceniza_best_v1';
 const STORAGE_SKILLS_KEY = 'cerros_ceniza_skills_v1';
+/** Las oleadas de la historia dejan de crecer aquí: no tienen fin. */
+const STORY_TOP = { size: 6, power: 8 };
+/** Segundos entre hordas: en la historia alcanza para salir a explorar. */
+const HORDE_REST = { historia: 120, resistencia: 28 };
+/** Noche cerrada, mientras dura la última. */
+const MIDNIGHT = 0.62;
+
 const STORAGE_SAVE_KEY = 'cerros_ceniza_save_v1';
 const STORAGE_SENS_KEY = 'cerros_ceniza_sens_v1';
 const STORAGE_GUIDE_KEY = 'cerros_ceniza_guia_v1';
@@ -205,7 +215,7 @@ const DOWN = { wait: 30, help: 2.6, hp: 0.4, near: 2 };
 const POINT_SECS = 7;
 /** Pantallas de la partida: con alguien más, el juego sigue corriendo en todas. */
 const FOE_NAMES: Record<EnemyType, string> = { errante: 'Errante', chasqueador: 'Chasqueador', bruto: 'Bruto', saqueador: 'Saqueador', jefe: 'Jefe', trepador: 'Trepador' };
-const IN_GAME: GameScreen[] = ['playing', 'crafting', 'skills', 'journal', 'wardrobe', 'paused'];
+const IN_GAME: GameScreen[] = ['playing', 'transmitir', 'crafting', 'skills', 'journal', 'wardrobe', 'paused'];
 /** Lo que dura un tropezón (s). */
 const TRIP = 0.8;
 const stairPace = (slope: number) => 1 - 0.65 * Math.min(1, Math.abs(slope) / 0.2);
@@ -493,6 +503,8 @@ export class CerrosGameEngine {
   private people = new People();
   private blood = new Blood();
   private talk: { name: string; text: string; left: number } | null = null;
+  /** Lo que falta por decir en una escena de varias líneas. */
+  private talkNext: Line[] = [];
   private weapon: WeaponId = 'machete';
   private loadout: Loadout = DEFAULT_LOADOUT;
 
@@ -547,6 +559,11 @@ export class CerrosGameEngine {
   private gateShake = { porton: 0, callejon: 0 };
   /** Objetivo de la oleada en curso. Lo lleva quien creó la sala. */
   private goal: HordeGoal | null = null;
+  private readonly storyCast = new StoryCast();
+  private ending: Ending | null = null;
+  private static = 0;
+  /** Cuánto le falta a cada vecino para volver a disparar desde el muro. */
+  private readonly guns = new Map<PersonId, number>();
   /** La última oleada se pasó cumpliendo su objetivo. */
   private goalDone = false;
   /** Lo último que se anunció del objetivo, para no repetirlo. */
@@ -615,6 +632,7 @@ export class CerrosGameEngine {
 
   // Wave & Progression
   private wave = 1;
+  private mode: GameMode = 'historia';
   private readonly maxWaves = 5;
   private phase: WavePhase = 'explore';
   private phaseTimer = 32;
@@ -915,7 +933,7 @@ export class CerrosGameEngine {
     this.playerRig = buildPlayerCharacter(this.profile, this.textures.contactShadowMap);
     this.playerRig.root.position.set(this.px, this.py, this.pz);
     this.playerRig.root.rotation.y = this.pYaw;
-    this.scene.add(this.playerRig.root, this.people.group, this.blood.group, this.hordeCast.group, this.streetCast.group);
+    this.scene.add(this.playerRig.root, this.people.group, this.blood.group, this.hordeCast.group, this.streetCast.group, this.storyCast.group);
     this.loadAvatar();
 
     // Build AI survivor companion Mateo
@@ -1649,7 +1667,8 @@ export class CerrosGameEngine {
 
   private pressKey(code: string) {
     if (this.screen === 'title' && !this.room && this.ready >= 1 && (code === 'Enter' || code === 'Space')) {
-      this.startGame();
+      if (this.hasSavedGame) this.continueSavedGame();
+      else this.startGame();
       return;
     }
 
@@ -2245,7 +2264,7 @@ export class CerrosGameEngine {
       list.push(b.obstacle);
     }
     if (this.district.id === 'centro') list.push(...zoneObstacles(this.shelter.zones), ...cornerObstacles(this.collected));
-    list.push(...missionObstacles(this.district.id));
+    list.push(...missionObstacles(this.district.id), ...storyObstacles(this.district.id));
     this.fireSpots().forEach(([x, y, z], i) => list.push({ id: `fuego_${i}`, x, y, z, w: 0.6, d: 0.6, h: 0.9, kind: 'crate' }));
     this.throughGate = this.gateBlocks() ? [...list] : list;
     for (const g of GATES) if (this.gateBlocks(g)) list.push(g.obstacle);
@@ -2384,6 +2403,8 @@ export class CerrosGameEngine {
 
   public setScreen(screen: GameScreen) {
     if (screen === 'title' || screen === 'gameover') this.guide = null;
+    if (screen === 'title' || screen === 'creator') this.stageEnding(null);
+    if (screen === 'title') this.mode = 'historia';
     this.creatorCloseUp = false;
     this.screen = screen;
     if (screen !== 'playing') gameAudio.silenceAmbience();
@@ -2457,7 +2478,7 @@ export class CerrosGameEngine {
   }
 
   public saveGameState() {
-    if (this.guest || this.screen === 'title' || this.screen === 'creator' || this.screen === 'gameover') return;
+    if (this.guest || this.mode === 'resistencia' || this.screen === 'title' || this.screen === 'creator' || this.screen === 'gameover') return;
     try {
       const snap: SaveGameSnapshot = {
         version: 1,
@@ -2562,12 +2583,30 @@ export class CerrosGameEngine {
     }
   }
 
+  /** Sigue desde lo guardado. Tras caer, con algo de vida y las entradas en pie, para no volver a caer al instante. */
+  public retry() {
+    if (this.mode === 'resistencia' || !this.hasSavedGame) return this.startGame('centro', this.mode);
+    const fell = this.screen === 'gameover';
+    this.continueSavedGame();
+    if (!fell) return;
+    this.hp = this.hpGhost = Math.max(this.hp, Math.round(this.maxHp * 0.7));
+    for (const g of GATES) this.shelter[g.hp] = Math.max(this.shelter[g.hp], Math.round(this.shelter.maxIntegrity * 0.6));
+    this.phaseTimer = Math.max(this.phaseTimer, 45);
+    const way = this.district.passages[0];
+    if (this.district.id === 'centro') this.placeAt(0, 0, 16.6, 0);
+    else this.placeAt(way.arrive.x, way.y ?? 0, way.arrive.z, way.arrive.camYaw);
+    this.rebuildActiveObstacles();
+    this.saveGameState();
+  }
+
   private healthCap() {
     return 100 + AGE_MODIFIERS[this.profile.ageGroup].maxHpBonus + (helped(this.collected, 'yuli') ? 15 : 0);
   }
 
-  public startGame(where: DistrictId = 'centro') {
+  public startGame(where: DistrictId = 'centro', mode: GameMode = 'historia') {
     gameAudio.unlock();
+    this.mode = mode;
+    this.stageEnding(null);
     if (!this.guest) {
       this.run = 1 + Math.floor(Math.random() * 1e5);
       this.startDue = true;
@@ -2580,6 +2619,7 @@ export class CerrosGameEngine {
     this.restedWave = 0;
     this.collected.clear();
     this.talk = null;
+    this.talkNext = [];
     this.maxHp = this.healthCap();
     this.hp = this.maxHp;
     this.hpGhost = this.maxHp;
@@ -2648,7 +2688,7 @@ export class CerrosGameEngine {
     this.postAlly();
     this.clearDynamicEntities();
     this.resetWorldEntities();
-    this.showBanner(`Explora Bogotá · Dificultad ${DIFFICULTY_META[this.difficulty].label}`);
+    this.showBanner(`${mode === 'resistencia' ? `Resistencia: ${this.maxWaves} oleadas` : 'Explora Bogotá'} · Dificultad ${DIFFICULTY_META[this.difficulty].label}`);
     this.guide = null;
     let learned = true;
     try { learned = localStorage.getItem(STORAGE_GUIDE_KEY) !== null; } catch { /* sin almacenamiento no se repite en cada partida */ }
@@ -2834,7 +2874,7 @@ export class CerrosGameEngine {
     this.emitHud();
   }
 
-  public triggerHordeWave() {
+  public triggerHordeWave(night = false) {
     if (this.phase === 'horde' || this.down > 0) return;
     if (this.district.id !== 'centro') {
       this.showBanner('La horda solo ataca el refugio, en el centro');
@@ -2847,20 +2887,29 @@ export class CerrosGameEngine {
     if (this.wave >= 2) this.dayCycle = Math.max(this.dayCycle, 0.56);
     gameAudio.hordeHorn();
     if (this.guide) this.endGuide();
-    this.goal = startGoal(this.wave);
+    this.goal = night ? startNight() : startGoal(this.wave);
     this.goalDone = false;
-    this.spawnWaveEnemies(this.wave);
+    this.guns.clear();
+    this.spawnWaveEnemies(night ? Math.max(5, this.wave) : this.wave, this.goal.kind);
     this.announceWave();
     this.emitHud();
   }
 
   private announceWave() {
-    const g = GOALS[goalOf(this.wave)];
+    const kind = this.goal?.kind ?? goalOf(this.wave);
+    const g = GOALS[kind];
     this.goalSeen = '';
     this.sirenBeat = 0;
+    // Quien apenas venía para el refugio también sube al muro.
+    if (kind === 'senal') this.people.leaving.clear();
     this.buzz(0.6);
-    this.showBanner(`Oleada ${this.wave}: ${g.call}`);
+    this.showBanner(kind === 'senal' ? g.call : `${this.mode === 'resistencia' && this.wave >= this.maxWaves ? 'Última oleada' : `Oleada ${this.wave}`}: ${g.call}`);
     if (g.radio) this.say('Mateo', g.radio);
+  }
+
+  /** El reloj de la horda se detiene: hay alguien a quien ayudar, o la historia espera. */
+  private hordeWaits() {
+    return holdsHorde(this.street) || Boolean(this.story && calm(this.story));
   }
 
   /** Refuerzos de la sirena y camino del vecino. Solo donde se lleva la partida. */
@@ -2876,6 +2925,41 @@ export class CerrosGameEngine {
       }
     }
     if (g.civil) this.stepCivil(g.civil, dt, alive);
+    if (g.signal) this.stepNight(g.signal, dt, alive);
+  }
+
+  /** La última noche: la cuenta de la señal, los refuerzos y los vecinos en el muro. */
+  private stepNight(s: SignalState, dt: number, alive: number) {
+    const inside = this.enemies.some((e) => e.state !== 'dead' && inYard(e.x, e.z) && e.y < 2);
+    const more = stepSignal(s, dt, alive, inside);
+    if (more) {
+      const alley = Math.random() < 0.5;
+      const [ax, az] = ALLEY_SPAWNS[Math.floor(Math.random() * ALLEY_SPAWNS.length)];
+      const far = [...ENEMY_SPAWN_POINTS].sort((a, b) => Math.hypot(b.x - this.px, b.z - this.pz) - Math.hypot(a.x - this.px, a.z - this.pz))[Math.floor(Math.random() * 4)];
+      const roll = Math.random();
+      const e = this.spawnEnemy(more === 'pesado' ? 'bruto' : roll < 0.08 ? 'bruto' : roll < 0.3 ? 'chasqueador' : 'errante', alley ? ax : far.x, alley ? az : far.z, true);
+      if (alley) e.gate = 'callejon';
+    }
+    for (const who of neighbors(this.collected)) {
+      const wait = (this.guns.get(who.id) ?? 1 + Math.random() * 2) - dt;
+      this.guns.set(who.id, wait);
+      if (wait > 0) continue;
+      const e = this.guardAim(who.id);
+      this.guns.set(who.id, e ? 1.8 + Math.random() * 0.9 : 0.4);
+      if (!e) continue;
+      const at = guardPost(who.id, this.collected);
+      this.worldHurt(e, 13, false);
+      this.trace({ x: at.x, y: at.y + 1.4, z: at.z - 0.5 }, { x: e.x, y: e.y + 1.2, z: e.z });
+      gameAudio.from(at, (a) => a.gunshot('pistol'), 4);
+    }
+  }
+
+  /** A quién le dispara alguien desde el muro: el más cercano que ve. */
+  private guardAim(id: PersonId): EnemyEntity | null {
+    const at = guardPost(id, this.collected);
+    const eye = { x: at.x, y: at.y + 1.4, z: at.z - 0.5 };
+    const far = (e: EnemyEntity) => Math.hypot(e.x - at.x, e.z - at.z);
+    return this.enemies.filter((e) => e.state !== 'dead' && e.z < at.z && far(e) < 24).sort((a, b) => far(a) - far(b)).find((e) => this.canHitEnemy(eye, e)) ?? null;
   }
 
   private stepCivil(c: CivilState, dt: number, alive: number) {
@@ -2926,12 +3010,20 @@ export class CerrosGameEngine {
       this.sirenBeat = 2.6;
       gameAudio.siren(Math.hypot(g.siren.x - this.px, g.siren.z - this.pz));
     }
-    const now = `${g.siren?.on ?? ''}${g.civil?.state ?? ''}`;
+    const now = `${g.siren?.on ?? ''}${g.civil?.state ?? ''}${g.signal ? `${g.signal.off}${g.signal.left <= 0}` : ''}`;
     if (now === this.goalSeen) return;
     const first = this.goalSeen === '';
     this.goalSeen = now;
     if (first) return;
-    if (g.siren && !g.siren.on) {
+    if (g.signal) {
+      if (g.signal.left <= 0) {
+        gameAudio.radioChime();
+        this.showBanner('¡La señal salió completa! Acaba con los que quedan');
+      } else if (g.signal.off) {
+        gameAudio.electricZap();
+        this.say('Mateo', '¡Se cayó la señal! ¡Corre al radio, yo aguanto aquí!');
+      } else this.showBanner('La señal volvió al aire');
+    } else if (g.siren && !g.siren.on) {
       gameAudio.electricZap();
       this.spawnBurst(g.siren.x, 1.3, g.siren.z, 0xffc864, 18, 3.6);
       this.showBanner('Sirena apagada: ya no llegan más');
@@ -2945,20 +3037,26 @@ export class CerrosGameEngine {
 
   /** Lo que se puede hacer aquí por el objetivo de la horda. */
   private goalHere(): { prompt: string; use: () => void } | null {
-    const { siren, civil } = (this.district.id === 'centro' && this.goal) || { siren: null, civil: null };
+    const { siren, civil, signal = null } = (this.district.id === 'centro' && this.goal) || { siren: null, civil: null };
     const near = (p: { x: number; z: number }, r: number) => Math.hypot(this.px - p.x, this.pz - p.z) < r && this.py < 1.5;
     if (siren?.on && near(siren, SIREN.near)) return { prompt: '[E] Apagar la sirena', use: () => {
       this.pYaw = Math.atan2(siren.x - this.px, siren.z - this.pz);
       if (this.startAct('reparar', SIREN.off, 0.96, () => { if (near(siren, SIREN.near + 0.4)) this.advanceGoal('sirena', false); })) this.showBanner('Quédate quieto mientras la apagas');
     } };
+    if (signal?.off && near(RADIO, RADIO.near)) return { prompt: '[E] Sintonizar el radio', use: () => {
+      this.pYaw = Math.atan2(RADIO.x - this.px, RADIO.z - this.pz);
+      if (this.startAct('reparar', SIGNAL.tune, 0.96, () => { if (near(RADIO, RADIO.near + 0.4)) this.advanceGoal('radio', false); })) this.showBanner('Quédate quieto mientras sintonizas');
+    } };
     if (civil?.state === 'oculto' && near(civil, CIVIL.near)) return { prompt: `[E] Ayudar a ${CIVIL_NAME}`, use: () => this.advanceGoal('vecino', false) };
     return null;
   }
 
-  private advanceGoal(what: 'sirena' | 'vecino', mate: boolean) {
+  private advanceGoal(what: 'sirena' | 'vecino' | 'radio' | 'noche', mate: boolean) {
     if (this.guest) return this.send({ t: 'goal', what });
     const g = this.goal;
-    if (what === 'sirena' && g?.siren) g.siren.on = false;
+    if (what === 'noche') { if (this.story === 'noche' && this.phase === 'explore') void this.beginNight(); }
+    else if (what === 'radio' && g?.signal) g.signal.off = false;
+    else if (what === 'sirena' && g?.siren) g.siren.on = false;
     else if (what === 'vecino' && g?.civil?.state === 'oculto') Object.assign(g.civil, { state: 'sigue', mate });
     this.snapCount = 0;
   }
@@ -2974,6 +3072,7 @@ export class CerrosGameEngine {
   private hordeSpot(): { x: number; y?: number; z: number; label: string } | null {
     const g = this.goal;
     if (!g) return null;
+    if (g.signal?.off) return { x: RADIO.x, z: RADIO.z, label: 'Sintonizar el radio' };
     if (g.siren?.on) return { ...g.siren, label: 'Apagar la sirena' };
     if (g.civil?.state === 'oculto') return { ...g.civil, label: `Buscar a ${CIVIL_NAME}` };
     if (g.civil?.state === 'sigue') return { ...SHELTER_GATE, label: `Llevar a ${CIVIL_NAME} al refugio` };
@@ -3485,10 +3584,136 @@ export class CerrosGameEngine {
     for (const [type, x, z] of s.errand.foes) this.spawnEnemy(type, x, z, false).errand = s.id;
   }
 
+  // === La señal (historia principal) ===
+
+  /** En qué va la historia; `null` en Resistencia. */
+  private get story() {
+    return this.mode === 'historia' ? chapter(this.collected) : null;
+  }
+
+  /** Un paso de la historia: queda marcado para los dos y se cuenta en voz alta. */
+  private advanceStory(id: string) {
+    this.mark(id);
+    this.tellBeat(id);
+  }
+
+  private tellBeat(id: string) {
+    const b = BEATS[id];
+    if (!b) return;
+    this.skillPoints += 2;
+    this.score += 300;
+    gameAudio.radioChime();
+    this.buzz(0.25);
+    this.talkNext = b.lines.slice(1);
+    this.talk = null;
+    this.speak(b.lines[0]);
+    this.showBanner(`${b.banner} (+2 PH)`);
+    if (id === 'his_antena') this.spawnBurst(MAST.x, MAST.y + 2, MAST.z, 0xffc864, 26, 4);
+  }
+
+  private storyHere(near: (p: { x: number; y?: number; z: number }, r: number) => boolean): { prompt: string; use: () => void } | null {
+    const c = this.story;
+    const d = this.district.id;
+    if (!c || this.guide) return null;
+    if (d === 'centro' && this.phase === 'explore' && near(RADIO, RADIO.near)) {
+      if (c === 'voz') return { prompt: '[E] Contestar el radio', use: () => this.advanceStory('his_voz') };
+      if (c === 'noche') return { prompt: '[E] Prender el radio: empieza la última noche', use: () => this.advanceGoal('noche', false) };
+      if (c === 'decidir') return { prompt: '[E] Elegir qué transmitir', use: () => (this.guest ? this.showBanner(`Eso lo decide ${this.mate?.name}: pónganse de acuerdo`) : this.setScreen('transmitir')) };
+    }
+    if (pieceOut(d, this.collected) && near(PIECES[d].at, 2)) return { prompt: `[E] Recoger ${PIECES[d].name}`, use: () => {
+      const { x, y, z } = PIECES[d].at;
+      this.reachFor(x, y + 0.7, z);
+      gameAudio.pickup();
+      this.advanceStory(`pie_${d}`);
+    } };
+    if (d === 'monserrate' && c === 'antena' && this.collected.has('mis_monserrate') && near(MAST, MAST.near)) return { prompt: '[E] Armar la antena', use: () => {
+      this.pYaw = Math.atan2(MAST.x - this.px, MAST.z - this.pz);
+      if (this.startAct('reparar', 3.2, 0.96, () => { if (this.story === 'antena' && near(MAST, MAST.near + 0.4)) this.advanceStory('his_antena'); })) this.showBanner('Quédate quieto mientras montas las piezas');
+    } };
+    return null;
+  }
+
+  /** Cae el telón un momento, para que cada quien aparezca en su puesto. */
+  private async fade(text: string, then: () => void) {
+    if (this.traveling) return;
+    this.traveling = true;
+    this.handleBlur();
+    this.curtain.textContent = text;
+    this.curtain.style.opacity = '1';
+    await new Promise((r) => setTimeout(r, 900));
+    // Volver al título o reiniciar durante el fundido lo cancela.
+    if (!this.disposed && this.traveling) then();
+    this.traveling = false;
+    this.curtain.style.opacity = '0';
+  }
+
+  private beginNight() {
+    return this.fade('Cae la noche…', () => {
+      if (this.district.id !== 'centro' || this.down > 0) return;
+      this.clearStreet();
+      this.dayCycle = MIDNIGHT;
+      this.triggerHordeWave(true);
+    });
+  }
+
+  private endNight() {
+    return this.fade('Amanece…', () => {
+      this.goal = null;
+      this.goalDone = true;
+      this.goalPrize();
+      this.wave += 1;
+      this.phase = 'explore';
+      this.phaseTimer = HORDE_REST.historia;
+      this.dayCycle = 0.97;
+      this.harvest();
+      this.advanceStory('his_noche');
+      this.saveGameState();
+    });
+  }
+
+  /** Lo que se dice por radio. Es el final, pero no se guarda: se puede volver y escoger lo otro. */
+  public transmit(kind: Ending) {
+    if (this.guest || this.story !== 'decidir') return;
+    this.saveGameState();
+    this.triggerGameOver(true, kind);
+  }
+
+  /** Sigue después del final: con el barrio lleno, o un momento antes de haber pedido rescate. */
+  public afterEnding() {
+    const kind = this.ending;
+    if (!kind) return;
+    this.stageEnding(null);
+    this.victory = false;
+    this.placeAt(RADIO.x, 0, RADIO.z - 1.6, Math.PI);
+    this.setScreen('playing');
+    if (this.guest) return;
+    this.send({ t: 'back' });
+    if (kind === 'barrio') this.advanceStory('fin_barrio');
+    this.phaseTimer = HORDE_REST.historia;
+    this.saveGameState();
+  }
+
+  private stageEnding(kind: Ending | null) {
+    if (this.ending === kind) return;
+    this.ending = kind;
+    this.storyCast.stage(kind, this.collected);
+    if (!kind) return;
+    this.dayCycle = kind === 'rescate' ? 0.98 : 0.34;
+    this.talk = null;
+    this.talkNext = [];
+    this.clearStreet();
+    this.clearDynamicEvent();
+    for (const e of this.enemies.splice(0)) this.removeEnemy(e);
+    this.placeAt(0, 0, 10.4, Math.PI);
+    this.pYaw = Math.PI;
+  }
+
   /** Lo que el barrio tiene a mano para hablar, recoger o activar. */
   private questHere(): { prompt: string; use: () => void } | null {
     const near = (p: { x: number; y?: number; z: number }, r: number) => Math.hypot(this.px - p.x, this.pz - p.z) < r && Math.abs(this.py - (p.y ?? 0)) < 1.6;
     const d = this.district.id;
+    const story = this.storyHere(near);
+    if (story) return story;
     for (const s of SURVIVORS) {
       const at = this.people.place(s, this.collected);
       if (at && near(at, 2.2)) return { prompt: `[E] Hablar con ${s.name}`, use: () => this.talkTo(s) };
@@ -3577,7 +3802,12 @@ export class CerrosGameEngine {
   }
 
   private say(name: string, text: string) {
-    this.talk = { name, text, left: 2.5 + text.length * 0.055 };
+    this.talkNext = [];
+    this.speak({ who: name, text });
+  }
+
+  private speak({ who, text }: Line) {
+    this.talk = { name: who, text, left: 2.5 + text.length * 0.055 };
   }
 
   private talkTo(s: Survivor) {
@@ -3613,10 +3843,20 @@ export class CerrosGameEngine {
 
   private updatePeople(dt: number) {
     this.updateHold(dt);
-    if (this.talk && (this.talk.left -= dt) <= 0) this.talk = null;
+    if (this.talk && (this.talk.left -= dt) <= 0) {
+      this.talk = null;
+      const next = this.talkNext.shift();
+      if (next) this.speak(next);
+    }
+    if (this.story === 'voz' && !this.guide && this.district.id === 'centro' && this.phase === 'explore' && (this.static -= dt) <= 0) {
+      this.static = 4.5;
+      gameAudio.from({ x: RADIO.x, y: 1, z: RADIO.z }, (a) => a.radioStatic(), 2.5);
+    }
     this.people.update(dt, this.simTime, this.px, this.pz, this.collected, {
       zones: this.shelter.zones,
       alarm: this.phase === 'horde',
+      guard: this.phase === 'horde' && this.goal?.signal ? (id) => this.guardAim(id) : null,
+      gun: this.allyRig.gun,
       talking: this.talk?.name ?? null,
       walk: (who, to, goal, step) => this.walkStep({ ...who, y: 0 }, { ...to, y: 0 }, goal, step, 0.3),
     });
@@ -3647,12 +3887,40 @@ export class CerrosGameEngine {
     if (lesson && !urgent) return null;
     if (this.phase === 'horde' && !urgent) return null;
     if (this.benchGoal && Math.hypot(this.benchGoal.x - this.px, this.benchGoal.z - this.pz) < 2.8) this.benchGoal = null;
-    const g = urgent ? { ...urgent, kind: 'mision' as const } : this.benchGoal ? { ...this.benchGoal, kind: 'mesa' as const, label: 'Mesa de trabajo' } : nextGoal(goalsFor(this.district.id, this.collected, this.foundNotes, this.district.loot), this.px, this.pz);
+    const g = urgent ? { ...urgent, kind: 'mision' as const } : this.mainGoal();
     if (!g) return null;
     if (this.hold) Object.assign(g, MISSIONS[this.district.id].points[this.hold.i], { kind: 'mision', label: `Aguanta junto al motor · ${Math.ceil(this.hold.left)} s` });
+    return this.arrow(g);
+  }
+
+  /** Lo pendiente del barrio que no es de la historia. */
+  private errand(): Goal | null {
+    if (this.benchGoal) return { ...this.benchGoal, kind: 'mision', label: 'Mesa de trabajo' };
+    const all = goalsFor(this.district.id, this.collected, this.foundNotes, this.district.loot);
+    const g = nextGoal(this.storyLeft() ? all.filter((o) => o.kind !== 'mision') : all, this.px, this.pz);
     // Al limpiar un lugar, la meta es el infectado del encargo que quede más cerca.
-    const foe = !urgent && g.kind === 'encargo' && this.enemies.filter((e) => e.errand && e.state !== 'dead').sort((a, b) => Math.hypot(a.x - this.px, a.z - this.pz) - Math.hypot(b.x - this.px, b.z - this.pz))[0];
-    if (foe && g.label === SURVIVORS.find((s) => s.id === foe.errand)!.task) { g.x = foe.x; g.y = foe.y; g.z = foe.z; }
+    const foe = g?.kind === 'encargo' && this.enemies.filter((e) => e.errand && e.state !== 'dead').sort((a, b) => Math.hypot(a.x - this.px, a.z - this.pz) - Math.hypot(b.x - this.px, b.z - this.pz))[0];
+    return foe && g.label === SURVIVORS.find((s) => s.id === foe.errand)!.task ? { ...g, x: foe.x, y: foe.y, z: foe.z } : g;
+  }
+
+  private storyLeft(): Goal[] | null {
+    const list = this.story && !this.guide ? storyGoals(this.district.id, this.collected, this.district.passages) : [];
+    return list.length ? list : null;
+  }
+
+  /** La historia manda; sin ella, lo que pida el barrio. */
+  private mainGoal(): Goal | null {
+    const s = this.storyLeft();
+    return s ? nextGoal(s, this.px, this.pz) : this.errand();
+  }
+
+  private sideHud() {
+    if (this.activeZipline || this.phase === 'horde' || this.guide || this.hold || !this.storyLeft()) return null;
+    const g = this.errand();
+    return g && this.arrow(g);
+  }
+
+  private arrow(g: Goal) {
     const dx = g.x - this.px;
     const dz = g.z - this.pz;
     const dy = (g.y ?? 0) - this.py;
@@ -3676,7 +3944,7 @@ export class CerrosGameEngine {
     }
     const y = this.nav.floor(x, z);
     rig.root.position.set(x, y, z);
-    const waveMult = (1 + (this.wave - 1) * 0.14) * diffMeta.enemyHpMult;
+    const waveMult = (1 + (Math.min(this.wave, STORY_TOP.power) - 1) * 0.14) * diffMeta.enemyHpMult;
     const stats =
       type === 'jefe'
         ? { hp: bossMeta?.hpBase ?? 580, posture: this.wave === 2 ? 150 : 260, speed: this.wave === 2 ? 4.8 : 3.25, dmg: this.wave === 2 ? 28 : 38 }
@@ -3742,13 +4010,13 @@ export class CerrosGameEngine {
     return e;
   }
 
-  private spawnWaveEnemies(wave: number) {
-    const comp = getWaveComposition(wave);
+  private spawnWaveEnemies(wave: number, goal = goalOf(wave)) {
+    const comp = getWaveComposition(Math.min(wave, STORY_TOP.size));
     let idx = 0;
     for (const group of comp) {
       for (let i = 0; i < group.count; i++) {
         // Con dos entradas, uno de cada dos da la vuelta por el callejón.
-        const alley = twoGates(goalOf(wave)) && group.type !== 'jefe' && idx % 2 === 1;
+        const alley = twoGates(goal) && group.type !== 'jefe' && idx % 2 === 1;
         const [ax, az] = ALLEY_SPAWNS[(idx >> 1) % ALLEY_SPAWNS.length];
         const pt = alley ? { x: ax, z: az } : ENEMY_SPAWN_POINTS[idx % ENEMY_SPAWN_POINTS.length];
         idx++;
@@ -5058,11 +5326,12 @@ export class CerrosGameEngine {
     }
   }
 
-  private triggerGameOver(victory: boolean) {
+  private triggerGameOver(victory: boolean, ending: Ending | null = null) {
     this.victory = victory;
-    if (!this.guest) this.send({ t: 'over', victory });
+    if (!this.guest) this.send({ t: 'over', victory, ending });
     this.saveBestRecords();
     this.setScreen('gameover');
+    this.stageEnding(ending);
   }
 
   // === Main Simulation Step ===
@@ -5097,6 +5366,8 @@ export class CerrosGameEngine {
     } else if (this.avatar && (this.screen === 'creator' || this.screen === 'wardrobe' || this.screen === 'gameover')) {
       this.updateAvatar(this.avatar, dt);
     }
+    const signal = this.phase === 'horde' ? this.goal?.signal : null;
+    if (this.screen !== 'title' && this.screen !== 'creator') this.storyCast.update(dt, this.simTime, this.district.id, this.collected, this.story !== null, !signal ? 'nada' : signal.off ? 'caido' : 'aire');
 
     this.syncMate(rawDt, dt);
     this.updateCamera(dt);
@@ -5119,7 +5390,8 @@ export class CerrosGameEngine {
   };
 
   private updateAtmosphereAndRain(dt: number) {
-    if (this.live) {
+    // La última noche dura lo que dure la señal.
+    if (this.live && !(this.phase === 'horde' && this.goal?.signal)) {
       this.dayCycle = (this.dayCycle + dt * 0.0055) % 1;
     }
     const tod = getDayNightState(this.dayCycle);
@@ -5644,7 +5916,7 @@ export class CerrosGameEngine {
         }
         this.dynamicEvent = null;
       }
-    } else if (!this.guest && !this.street && this.phase === 'explore' && this.dynamicEventTimer < 12) {
+    } else if (!this.guest && !this.street && this.phase === 'explore' && !this.hordeWaits() && this.dynamicEventTimer < 12) {
       if (!this.streetNext) {
         this.streetNext = pickStreet(this.streetLast, this.night > 0.35, Math.random());
         if (this.streetNext !== 'bengala') this.streetCast.load(this.streetNext, this.streetCount + 1);
@@ -5671,19 +5943,21 @@ export class CerrosGameEngine {
 
     if (this.guest) {
       // Las oleadas las lleva quien creó la sala; aquí solo corre el reloj entre aviso y aviso.
-      if (this.phase === 'explore' && this.district.id === 'centro' && !holdsHorde(this.street)) this.phaseTimer = Math.max(0, this.phaseTimer - dt);
+      if (this.phase === 'explore' && this.district.id === 'centro' && !this.hordeWaits()) this.phaseTimer = Math.max(0, this.phaseTimer - dt);
     } else if (this.phase === 'explore') {
       // Lejos del refugio el reloj de la horda se detiene, para explorar sin apuro.
       if (this.guide) this.stepGuide();
-      else if (this.district.id === 'centro' && !holdsHorde(this.street)) this.phaseTimer -= dt;
+      else if (this.district.id === 'centro' && !this.hordeWaits()) this.phaseTimer -= dt;
       // El vecino termina de llegar aunque ya no quede nadie.
       this.stepGoal(dt, 0);
       if (this.phaseTimer <= 0) this.triggerHordeWave();
     } else if (this.phase === 'horde') {
       const aliveWave = this.enemies.filter((e) => e.state !== 'dead' && e.fromWave).length;
       this.stepGoal(dt, aliveWave);
-      if (aliveWave === 0 && !this.goal?.siren?.on) {
-        if (this.wave >= this.maxWaves) {
+      if (aliveWave === 0 && this.goal?.signal) {
+        if (this.goal.signal.left <= 0) void this.endNight();
+      } else if (aliveWave === 0 && !this.goal?.siren?.on) {
+        if (this.mode === 'resistencia' && this.wave >= this.maxWaves) {
           this.triggerGameOver(true);
           return;
         }
@@ -5692,7 +5966,7 @@ export class CerrosGameEngine {
         if (this.goalDone) this.goalPrize();
         this.wave += 1;
         this.phase = 'explore';
-        this.phaseTimer = 28 + (this.hasZone('vigia') ? VIGIA_SECONDS : 0);
+        this.phaseTimer = HORDE_REST[this.mode] + (this.hasZone('vigia') ? VIGIA_SECONDS : 0);
         this.dynamicEventTimer = Math.max(this.dynamicEventTimer, 7);
         this.harvest();
         if (helped(this.collected, 'abelardo')) {
@@ -5707,7 +5981,7 @@ export class CerrosGameEngine {
         const help = SURVIVORS.filter((s) => ['rosa', 'hernan', 'abelardo', 'wilmer'].includes(s.id) && helped(this.collected, s.id)).map((s) => s.name);
         this.score += Math.round(200 * DIFFICULTY_META[this.difficulty].scoreMult);
         this.saveGameState();
-        this.showBanner(`Oleada superada${this.goalDone ? ` · Objetivo cumplido: ${aim.toLowerCase()} (+1 PH y provisiones)` : ''} · Partida guardada (Oleada ${this.wave})${this.hasZone('huerta') ? ' · Huerta: +2 hierbas, +1 vendaje' : ''}${help.length ? ` · Ayudaron: ${help.join(', ')}` : ''}`);
+        this.showBanner(`Oleada superada${this.goalDone ? ` · Objetivo cumplido: ${aim.toLowerCase()} (+1 PH y provisiones)` : ''} · ${this.mode === 'historia' ? 'Partida guardada' : 'Sigue'} (Oleada ${this.wave})${this.hasZone('huerta') ? ' · Huerta: +2 hierbas, +1 vendaje' : ''}${help.length ? ` · Ayudaron: ${help.join(', ')}` : ''}`);
         this.emitHud();
       }
     }
@@ -6894,6 +7168,12 @@ export class CerrosGameEngine {
       _lookGoal.set(this.px + fz * shift, this.py + (this.creatorCloseUp ? eyes - 0.03 : 0.95), this.pz - fx * shift);
       _camGoal.set(_lookGoal.x + fx * back, this.py + (this.creatorCloseUp ? eyes : 1.15), _lookGoal.z + fz * back);
       this.camera.fov = THREE.MathUtils.damp(this.camera.fov, 43, 6, dt);
+    } else if (this.ending) {
+      // A lo largo de la calle, con el portón a la derecha; mira bajo porque el relato tapa la mitad de abajo.
+      const t = Math.sin(this.simTime * 0.12);
+      _camGoal.set(7.4 + t * 0.9, 2.7, 8.9);
+      _lookGoal.set(-2, -0.7, 7.6 + t * 0.4);
+      this.camera.fov = THREE.MathUtils.damp(this.camera.fov, 50, 4, dt);
     } else {
       this.updatePlayCamera(dt);
       return;
@@ -7111,7 +7391,11 @@ export class CerrosGameEngine {
       },
       shelter: { ...this.shelter },
       wave: this.wave,
-      maxWaves: this.maxWaves,
+      maxWaves: this.mode === 'resistencia' ? this.maxWaves : 0,
+      mode: this.mode,
+      ending: this.ending,
+      side: this.sideHud(),
+      storyMinimap: this.phase === 'horde' ? [] : this.storyLeft() ?? [],
       phase: this.phase,
       phaseTimer: Math.max(0, Math.ceil(this.phaseTimer)),
       enemiesRemaining: this.enemies.filter((e) => e.state !== 'dead').length,
@@ -7126,7 +7410,7 @@ export class CerrosGameEngine {
       talk: this.talk && { name: this.talk.name, text: this.talk.text },
       done: [...this.collected].filter(isProgress),
       passagesMinimap: this.district.passages,
-      objective: this.district.id !== 'centro' ? null : this.phase === 'horde' ? (this.goal && goalText(this.goal, this.shelter)) : `Sigue: ${GOALS[goalOf(this.wave)].name.toLowerCase()}`,
+      objective: this.district.id !== 'centro' ? null : this.phase === 'horde' ? (this.goal && goalText(this.goal, this.shelter)) : this.story && calm(this.story) ? 'Reparen y descansen: la horda no llega sola' : `Sigue: ${GOALS[goalOf(this.wave)].name.toLowerCase()}`,
       guide: this.guide ? { n: this.guide.at + 1, of: GUIDE.length, title: GUIDE[this.guide.at].title, how: GUIDE[this.guide.at].how } : null,
       canGuide: !this.guide && !this.room && this.district.id === 'centro' && this.phase === 'explore',
       contextPrompt: this.screen === 'playing' ? this.getContextPrompt() : null,
@@ -7334,7 +7618,7 @@ export class CerrosGameEngine {
     ];
     const ev = this.dynamicEvent;
     return {
-      run: this.run, difficulty: this.difficulty, area: this.district.id,
+      run: this.run, difficulty: this.difficulty, mode: this.mode, area: this.district.id,
       at: { x: this.px, y: this.py, z: this.pz, yaw: this.camYaw },
       // shortcut: solo van las obras de este barrio; mandar las de `left` si se echan de menos al viajar.
       collected: [...this.collected], notes: [...this.foundNotes], builds,
@@ -7355,7 +7639,7 @@ export class CerrosGameEngine {
       this.unlockedSkills = [];
       this.skillPoints = 1;
     }
-    this.startGame(w.area);
+    this.startGame(w.area, w.mode === 'resistencia' ? 'resistencia' : 'historia');
     if (again) Object.assign(this, kept);
     else this.inventory = { ...this.inventory, weaponMods: { ...w.mods }, meleeLevel: w.level };
     this.collected = new Set(w.collected.filter((id) => typeof id === 'string'));
@@ -7402,6 +7686,7 @@ export class CerrosGameEngine {
     if (w.phase === 'horde' && this.phase !== 'horde') {
       gameAudio.hordeHorn();
       this.wave = w.wave;
+      this.goal = w.goal ?? null;
       this.announceWave();
     } else if (w.wave > this.wave && w.phase === 'explore') {
       this.harvest();
@@ -7698,6 +7983,7 @@ export class CerrosGameEngine {
         this.showBanner(`${s.name} se muda al refugio · ${s.perk} (+2 PH)`);
         this.rebuildActiveObstacles();
       }
+      this.tellBeat(id);
       const d = this.district.id;
       const i = MISSIONS[d].points.findIndex((_, k) => pointId(d, k) === id);
       if (i >= 0 && !MISSIONS[d].points[i].hold) this.pointRings(i);
@@ -7715,7 +8001,8 @@ export class CerrosGameEngine {
     if (ev.t === 'me') return this.meet(mateProfile(ev.profile));
     if (ev.t === 'start') return this.takeStart(ev.w);
     if (!this.mate) return;
-    if (ev.t === 'over') { if (this.guest) this.triggerGameOver(ev.victory); return; }
+    if (ev.t === 'over') { if (this.guest) this.triggerGameOver(ev.victory, ev.ending ?? null); return; }
+    if (ev.t === 'back') { if (this.guest) this.afterEnding(); return; }
     if (ev.t === 'again') { this.startDue = !this.guest; return; }
     if (ev.t === 'travel') {
       const way = this.district.passages.find((p) => p.to === ev.to);
@@ -7781,7 +8068,7 @@ export class CerrosGameEngine {
         else this.clearDynamicEvent();
         return;
       case 'horde': if (!this.guest) this.triggerHordeWave(); return;
-      case 'goal': if (!this.guest && (ev.what === 'sirena' || ev.what === 'vecino')) this.advanceGoal(ev.what, true); return;
+      case 'goal': if (!this.guest && ['sirena', 'vecino', 'radio', 'noche'].includes(ev.what)) this.advanceGoal(ev.what, true); return;
       case 'street': if (!this.guest && (ev.what === 'libre' || ev.what === 'luz')) this.advanceStreet(ev.what, ev.n); return;
       case 'hour': if (!this.guest) this.cycleTimeOfDay(); return;
       case 'go': {
@@ -7987,6 +8274,7 @@ export class CerrosGameEngine {
     this.people.dispose();
     this.hordeCast.dispose();
     this.streetCast.dispose();
+    this.storyCast.dispose();
     this.blood.dispose();
     for (const e of this.enemies) e.avatar?.dispose();
     this.disposed = true;

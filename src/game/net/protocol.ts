@@ -4,7 +4,7 @@ import type { Vec3 } from '../aim';
 import type { HordeGoal } from '../hordes';
 import type { StreetEvent } from '../street';
 import type {
-  AgeGroup, BuildPieceId, CharacterProfile, DifficultyId, DistrictId, EnemyAIState, EnemyType, Loadout, MeleeWeaponId, RangedWeaponId, ShelterState, WavePhase, WeaponId, WeaponModState,
+  AgeGroup, BuildPieceId, CharacterProfile, DifficultyId, DistrictId, EnemyAIState, EnemyType, GameMode, Loadout, MeleeWeaponId, RangedWeaponId, ShelterState, WavePhase, WeaponId, WeaponModState,
 } from '../types';
 
 /** Lo que cada jugador cuenta de sí mismo, unas veinte veces por segundo. */
@@ -77,6 +77,7 @@ export interface Flare { x: number; z: number; timer: number }
 export interface Start {
   run: number;
   difficulty: DifficultyId;
+  mode?: GameMode;
   area: DistrictId;
   at: { x: number; y: number; z: number; yaw: number };
   collected: string[];
@@ -126,8 +127,8 @@ export type CoopEvent =
   | { t: 'radio'; id: string; n: number }
   | { t: 'flare'; f: Flare | null }
   | { t: 'horde' }
-  /** El invitado apagó la sirena o encontró al vecino. */
-  | { t: 'goal'; what: 'sirena' | 'vecino' }
+  /** El invitado apagó la sirena, encontró al vecino, sintonizó el radio o empezó la última noche. */
+  | { t: 'goal'; what: 'sirena' | 'vecino' | 'radio' | 'noche' }
   /** El invitado ayudó a la persona atrapada o arregló la caja de luz. */
   | { t: 'street'; what: 'libre' | 'luz'; n: number }
   | { t: 'hour' }
@@ -138,7 +139,9 @@ export type CoopEvent =
   | { t: 'hold'; i: number }
   | { t: 'revive' }
   | { t: 'lost' }
-  | { t: 'over'; victory: boolean }
+  | { t: 'over'; victory: boolean; ending?: 'rescate' | 'barrio' | null }
+  /** Después del final se sigue jugando. */
+  | { t: 'back' }
   | { t: 'mateo'; text: string }
   | { t: 'point'; x: number; y: number; z: number; foe: number | null; label: string };
 

@@ -7,6 +7,8 @@ import { CoopOverlay } from './components/CoopOverlay';
 import { OnlinePanel } from './components/OnlinePanel';
 import { PlayingHud } from './components/PlayingHud';
 import { SkillsRadioModal } from './components/SkillsRadioModal';
+import { EndingPanel } from './components/EndingPanel';
+import { TransmitPanel } from './components/TransmitPanel';
 import { StatusModal } from './components/StatusModal';
 import { TitleScreen } from './components/TitleScreen';
 import { CerrosGameEngine } from './game/engine';
@@ -110,7 +112,11 @@ const INITIAL_HUD: HudSnapshot = {
   inventory: createInitialInventory(),
   shelter: createInitialShelter(),
   wave: 1,
-  maxWaves: 5,
+  maxWaves: 0,
+  mode: 'historia',
+  ending: null,
+  side: null,
+  storyMinimap: [],
   phase: 'explore',
   phaseTimer: 32,
   enemiesRemaining: 0,
@@ -194,6 +200,7 @@ export default function App() {
       {hud.screen === 'title' && (
         <TitleScreen
           onStart={() => engineRef.current?.startGame()}
+          onResist={() => engineRef.current?.startGame('centro', 'resistencia')}
           onContinue={() => engineRef.current?.continueSavedGame()}
           onOpenCreator={() => engineRef.current?.setScreen('creator')}
           onOnline={() => setOnline(true)}
@@ -231,7 +238,7 @@ export default function App() {
           profile={profile}
           onChange={handleProfileChange}
           // El invitado espera a que empiece quien creó la sala.
-          onConfirm={() => (guest ? engineRef.current?.setScreen('title') : engineRef.current?.startGame())}
+          onConfirm={() => (guest ? engineRef.current?.setScreen('title') : engineRef.current?.retry())}
           onBack={() => engineRef.current?.setScreen('title')}
           onFocusFace={(close) => engineRef.current?.setCreatorCloseUp(close)}
         />
@@ -319,6 +326,7 @@ export default function App() {
         <JournalModal
           foundNotes={hud.foundNotes}
           done={hud.done}
+          story={hud.mode === 'historia'}
           onClose={() => engineRef.current?.setScreen('playing')}
         />
       )}
@@ -332,7 +340,15 @@ export default function App() {
         />
       )}
 
-      {(hud.screen === 'paused' || hud.screen === 'gameover') && (
+      {hud.screen === 'transmitir' && (
+        <TransmitPanel onChoose={(k) => engineRef.current?.transmit(k)} onClose={() => engineRef.current?.setScreen('playing')} />
+      )}
+
+      {hud.screen === 'gameover' && hud.ending && (
+        <EndingPanel hud={hud} onBack={() => engineRef.current?.afterEnding()} onTitle={() => engineRef.current?.setScreen('title')} />
+      )}
+
+      {(hud.screen === 'paused' || (hud.screen === 'gameover' && !hud.ending)) && (
         <StatusModal
           hud={hud}
           mode={hud.screen}
@@ -345,7 +361,8 @@ export default function App() {
             engineRef.current?.setScreen('playing');
           }}
           onVibrationChange={(on) => engineRef.current?.setVibration(on)}
-          onRestart={() => engineRef.current?.startGame()}
+          onRestart={() => engineRef.current?.startGame('centro', hud.mode)}
+          onRetry={() => engineRef.current?.retry()}
           onOpenCreator={() => engineRef.current?.setScreen('creator')}
           onTitle={() => engineRef.current?.setScreen('title')}
           onInvite={() => engineRef.current?.openRoom(true)}

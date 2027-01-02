@@ -672,6 +672,14 @@ class GameAudio {
     this.tone(220, 95, 0.35, 'sine', 0.05);
   }
 
+  /** Estática de radio, con una voz que no se alcanza a entender. */
+  public radioStatic() {
+    for (let i = 0; i < 4; i++) {
+      this.noise(0.16 + Math.random() * 0.22, 1700 + Math.random() * 1600, 0.06, 'bandpass', i * 0.3);
+      this.tone(180 + Math.random() * 90, 150 + Math.random() * 90, 0.14, 'sawtooth', 0.02, 0.1 + i * 0.3);
+    }
+  }
+
   public radioChime() {
     this.noise(0.09, 2400, 0.05, 'bandpass');
     this.tone(880, 880, 0.08, 'sine', 0.07);

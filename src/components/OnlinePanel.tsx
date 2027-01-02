@@ -1,3 +1,4 @@
+import { SureButton } from './SureButton';
 import React, { useState } from 'react';
 import { Check, Copy, X } from 'lucide-react';
 import type { HudSnapshot } from '../game/types';
@@ -89,9 +90,9 @@ export const OnlinePanel: React.FC<OnlinePanelProps> = ({ hud, invited, onCreate
             <p role="status" className="text-center text-sm text-[#d6cfc0]">
               {room.status === 'connected' ? `${name} ya está en la sala.` : 'Manda el enlace. Puedes empezar ya: tu compañero entra cuando llegue. Deja esta página abierta.'}
             </p>
-            <button type="button" data-start="true" onClick={onStart} disabled={hud.ready < 1} className={PRIMARY}>
+            <SureButton ask={hud.hasSavedGame} sure="¿Borrar lo guardado?" data-start="true" onClick={onStart} disabled={hud.ready < 1} className={PRIMARY}>
               {hud.ready < 1 ? `Cargando ${Math.round(hud.ready * 100)} %` : hud.hasSavedGame ? 'Nueva partida' : 'Empezar'}
-            </button>
+            </SureButton>
             {hud.hasSavedGame && <button type="button" onClick={onContinue} disabled={hud.ready < 1} className={SECOND}>Continuar mi partida</button>}
           </>
         )}

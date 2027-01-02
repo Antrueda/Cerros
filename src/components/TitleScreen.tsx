@@ -1,12 +1,14 @@
 import React from 'react';
 import { canFullscreen, FullscreenButton } from './FullscreenButton';
 import { Volume2, VolumeX } from 'lucide-react';
+import { SureButton } from './SureButton';
 import { Credits } from './Credits';
 import { DIFFICULTY_META } from '../game/rules';
 import type { DifficultyId } from '../game/types';
 
 interface TitleScreenProps {
   onStart: () => void;
+  onResist: () => void;
   onContinue: () => void;
   onOpenCreator: () => void;
   onOnline: () => void;
@@ -25,6 +27,7 @@ interface TitleScreenProps {
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   onStart,
+  onResist,
   onContinue,
   onOpenCreator,
   onOnline,
@@ -109,7 +112,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </svg>
 
         <p className="text-[15px] text-[#d6cfc0] leading-relaxed mb-7 short:mb-3 short:text-[13px] max-w-md hud-text-shadow">
-          Sobrevive las hordas, fortalece el refugio y recorre las ruinas de La Candelaria y la Séptima en tercera persona.
+          Alguien pide ayuda por radio. Recorre cuatro barrios, arma la antena de Monserrate y aguanta la noche en que toda Bogotá escuche.
         </p>
 
         {/* Difficulty Selector */}
@@ -142,22 +145,32 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           <button
             type="button"
             data-start="true"
-            onClick={onStart}
+            onClick={hasSavedGame ? onContinue : onStart}
             disabled={ready < 1}
             className="disabled:opacity-60 disabled:cursor-wait px-7 py-3 bg-[#d99f38] hover:bg-[#eab34a] text-[#141512] font-semibold text-sm tracking-wide rounded transition-colors cursor-pointer whitespace-nowrap"
           >
-            {ready < 1 ? `Cargando ${Math.round(ready * 100)} %` : hasSavedGame ? 'Nueva partida' : 'Jugar ahora'}
+            {ready < 1 ? `Cargando ${Math.round(ready * 100)} %` : hasSavedGame ? 'Continuar la historia' : 'Jugar la historia'}
           </button>
           {hasSavedGame && (
-            <button
-              type="button"
-              onClick={onContinue}
+            <SureButton
+              ask
+              sure="¿Borrar lo guardado?"
+              onClick={onStart}
               disabled={ready < 1}
-              className="disabled:opacity-60 disabled:cursor-wait px-6 py-3 bg-[#2a4a47] hover:bg-[#355e5a] border border-[#67cfc5]/55 text-[#eafaf8] font-semibold text-sm rounded transition-colors cursor-pointer whitespace-nowrap"
+              className="disabled:opacity-60 disabled:cursor-wait px-6 py-3 hud-panel hover:bg-[#2a2d28] text-[#f0ede6] font-medium text-sm rounded transition-colors cursor-pointer whitespace-nowrap"
             >
-              Continuar partida
-            </button>
+              Nueva partida
+            </SureButton>
           )}
+          <button
+            type="button"
+            onClick={onResist}
+            disabled={ready < 1}
+            title="Cinco oleadas de una sentada; no toca tu historia guardada"
+            className="disabled:opacity-60 disabled:cursor-wait px-6 py-3 bg-[#2a4a47] hover:bg-[#355e5a] border border-[#67cfc5]/55 text-[#eafaf8] font-semibold text-sm rounded transition-colors cursor-pointer whitespace-nowrap"
+          >
+            Resistencia: 5 oleadas
+          </button>
           <button
             type="button"
             onClick={onOnline}

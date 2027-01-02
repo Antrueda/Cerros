@@ -3,6 +3,7 @@ import type { HudSnapshot } from '../game/types';
 import type { QualityChoice } from '../game/quality';
 import { padText } from '../game/pad';
 import { RoomInvite } from './OnlinePanel';
+import { SureButton } from './SureButton';
 import { FullscreenButton } from './FullscreenButton';
 
 const QUALITY_LABELS: Record<QualityChoice, string> = { auto: 'Automática', baja: 'Baja', media: 'Media', alta: 'Alta' };
@@ -38,6 +39,8 @@ interface StatusModalProps {
   /** Empieza la guía, o la salta si está en curso. */
   onGuide: () => void;
   onRestart: () => void;
+  /** Sigue desde lo guardado. */
+  onRetry: () => void;
   onOpenCreator: () => void;
   onTitle: () => void;
   onInvite: () => void;
@@ -53,6 +56,7 @@ export const StatusModal: React.FC<StatusModalProps> = ({
   onVibrationChange,
   onGuide,
   onRestart,
+  onRetry,
   onOpenCreator,
   onTitle,
   onInvite,
@@ -82,7 +86,7 @@ export const StatusModal: React.FC<StatusModalProps> = ({
           <div className="p-2.5 rounded bg-[#141614] border border-white/10">
             <div className="text-[10px] text-[#a8a193]">Oleada</div>
             <div className="font-mono-num text-xl font-bold text-[#f0c05e]">
-              {hud.wave}/{hud.maxWaves}
+              {hud.wave}{hud.maxWaves ? `/${hud.maxWaves}` : ''}
             </div>
           </div>
           <div className="p-2.5 rounded bg-[#141614] border border-white/10">
@@ -171,10 +175,10 @@ export const StatusModal: React.FC<StatusModalProps> = ({
             <button
               type="button"
               data-start="true"
-              onClick={onRestart}
+              onClick={onRetry}
               className="w-full py-2.5 rounded bg-[#d99f38] hover:bg-[#eab34a] text-[#141512] font-semibold text-sm cursor-pointer"
             >
-              Intentar de nuevo
+              {hud.mode === 'historia' ? 'Seguir desde lo guardado' : 'Intentar de nuevo'}
             </button>
           )}
           {mode === 'paused' && (hud.guide || hud.canGuide) && (
@@ -193,13 +197,14 @@ export const StatusModal: React.FC<StatusModalProps> = ({
             >
               Personaje
             </button>
-            <button
-              type="button"
+            <SureButton
+              ask={mode === 'paused' && hud.mode === 'historia'}
+              sure="¿Borrar lo guardado?"
               onClick={mode === 'paused' ? onRestart : onTitle}
               className="py-2 rounded bg-[#232622] hover:bg-[#31352f] text-[#ece5d5] text-xs font-medium cursor-pointer"
             >
-              {mode === 'paused' ? 'Reiniciar' : 'Menú principal'}
-            </button>
+              {mode === 'paused' ? 'Empezar de cero' : 'Menú principal'}
+            </SureButton>
           </div>}
         </div>
       </div>

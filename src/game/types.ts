@@ -1,6 +1,9 @@
 import type { StreetKind } from './street';
 import type { GuideStep } from './guide';
-export type GameScreen = 'title' | 'creator' | 'playing' | 'paused' | 'crafting' | 'skills' | 'journal' | 'wardrobe' | 'gameover';
+export type GameScreen = 'title' | 'creator' | 'playing' | 'paused' | 'crafting' | 'skills' | 'journal' | 'wardrobe' | 'transmitir' | 'gameover';
+
+/** La historia, o resistir cinco oleadas de una sentada. */
+export type GameMode = 'historia' | 'resistencia';
 
 export type DifficultyId = 'explorador' | 'superviviente' | 'realista';
 
@@ -307,7 +310,11 @@ export interface HudSnapshot {
   inventory: Inventory;
   shelter: ShelterState;
   wave: number;
+  /** 0 cuando las oleadas no tienen fin. */
   maxWaves: number;
+  mode: GameMode;
+  /** El final que se está viendo. */
+  ending: 'rescate' | 'barrio' | null;
   phase: WavePhase;
   phaseTimer: number;
   enemiesRemaining: number;
@@ -321,6 +328,10 @@ export interface HudSnapshot {
   hasShelter: boolean;
   /** Lo siguiente por hacer: `angle` en grados desde el centro de la pantalla, hacia la derecha. */
   goal: { x: number; z: number; label: string; kind: 'encargo' | 'pista' | 'mision' | 'auxilio' | 'mesa'; dist: number; angle: number } | null;
+  /** Otra cosa pendiente cerca, aparte de la historia. */
+  side: HudSnapshot['goal'];
+  /** Los demás lugares de la historia en este barrio, para el mapa. */
+  storyMinimap: Array<{ x: number; z: number }>;
   /** Lo que alguien está diciendo. */
   talk: { name: string; text: string } | null;
   /** Marcas de encargos y misiones (ver survivors.ts). */

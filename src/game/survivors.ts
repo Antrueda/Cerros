@@ -7,7 +7,7 @@ import type { BoxObstacle, DistrictId, EnemyType, Inventory, ResourceId } from '
  * `hab_` ya se habló, `enc_` encargo cumplido, `sob_` vive en el refugio, `pun_` punto activado, `mis_` misión completa.
  */
 export type PersonId = 'rosa' | 'abelardo' | 'yuli' | 'tomas' | 'hernan' | 'blanca' | 'wilmer' | 'luzdary';
-interface Spot { x: number; y?: number; z: number }
+export interface Spot { x: number; y?: number; z: number }
 interface Place extends Spot { yaw: number }
 
 type Errand =
@@ -272,7 +272,7 @@ export function nextChore(id: PersonId, after: number, zones: readonly ZoneId[])
   return 0;
 }
 
-export const isProgress = (id: string) => /^(hab|enc|sob|pun|mis)_/.test(id);
+export const isProgress = (id: string) => /^(hab|enc|sob|pun|mis|his|pie|fin)_/.test(id);
 
 /** Lo que trae cada quien a su rincón del refugio. */
 const CORNERS: Record<PersonId, [x: number, z: number, w: number, d: number, h: number]> = {

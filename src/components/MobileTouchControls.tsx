@@ -277,7 +277,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = (p) => {
             </div>
             <div className="mt-3 text-xs text-[#c7bfb0]">
               <div className="text-[#e0a63b] font-semibold">{hud.radioMission.title} · {hud.radioMission.progress}/{hud.radioMission.goal}</div>
-              <div className="mt-1">Oleada {hud.wave}/{hud.maxWaves} · {hud.timeOfDayLabel} · Bajas {hud.kills} · Puntos {hud.score}</div>
+              <div className="mt-1">Oleada {hud.wave}{hud.maxWaves ? `/${hud.maxWaves}` : ''} · {hud.timeOfDayLabel} · Bajas {hud.kills} · Puntos {hud.score}</div>
             </div>
           </div>
         </div>

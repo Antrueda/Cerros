@@ -6,7 +6,7 @@ import { NavGrid } from './nav';
 import { createInitialShelter, GATES } from './rules';
 
 test('cada oleada trae su objetivo y la última los junta', () => {
-  assert.deepEqual([1, 2, 3, 4, 5, 6].map(goalOf), ['resistir', 'sirena', 'vecino', 'entradas', 'final', 'final']);
+  assert.deepEqual([1, 2, 3, 4, 5, 6].map(goalOf), ['resistir', 'sirena', 'vecino', 'entradas', 'final', 'sirena']);
   assert.ok(startGoal(5, 0.99).siren?.on);
   assert.equal(startGoal(3).civil?.state, 'oculto');
 });
