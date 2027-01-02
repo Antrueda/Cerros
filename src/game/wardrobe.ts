@@ -35,8 +35,9 @@ function torsoHull(body: Soup, m: BodyMetrics) {
   // La tela no se recoge en la cintura: promedia con las filas vecinas más anchas.
   const wide = rows.map((_, i) => {
     const near = rows.slice(Math.max(0, i - 5), i + 6).filter((r) => r.x > 0);
-    const pick = (k: 'x' | 'front' | 'back', f: typeof Math.max) => f(...near.map((r) => r[k])) * 0.35 + (near.reduce((a, r) => a + r[k], 0) / near.length) * 0.65;
-    return { x: pick('x', Math.max), front: pick('front', Math.max), back: pick('back', Math.min) };
+    const pick = (k: 'x' | 'front' | 'back', f: typeof Math.max, most = 0.35) => f(...near.map((r) => r[k])) * most + (near.reduce((a, r) => a + r[k], 0) / near.length) * (1 - most);
+    // Por detrás y bajo la cintura cuelga del punto más salido.
+    return { x: pick('x', Math.max), front: pick('front', Math.max), back: pick('back', Math.min, base + i * step < m.waist + 0.04 ? 0.95 : 0.35) };
   });
   return (p: THREE.Vector3, rest: THREE.Vector3, gap: number, amount: number) => {
     const r = wide[Math.round((rest.y - base) / step)];
@@ -56,15 +57,16 @@ function torsoHull(body: Soup, m: BodyMetrics) {
   };
 }
 
-export function buildOutfit(body: Soup, m: BodyMetrics, o: Outfit, bones: string[]): Garment[] {
+/** `pack`: lleva morral, así que también las correas. */
+export function buildOutfit(body: Soup, m: BodyMetrics, o: Outfit, bones: string[], pack = false): Garment[] {
   const out: Garment[] = [];
   const drape = torsoHull(body, m);
   const add = (field: Field, color: string, kind: Garment['kind'], opt: Parameters<typeof shell>[1], loose = false) => {
     const zone = clip(body, field);
-    if (loose) zone.skin = zone.skin.map((w, i) => hang(w, 0.65 * (1 - THREE.MathUtils.smoothstep(zone.pos[i].z, m.headZ - 0.07, m.headZ))));
+    if (loose) zone.skin = zone.skin.map((w, i) => hang(w, THREE.MathUtils.lerp(0.95, 0.8, THREE.MathUtils.smoothstep(zone.pos[i].z, m.headZ - 0.07, m.headZ))));
     out.push({ geometry: shell(zone, opt), color, kind, covers: field });
   };
-  // Por detrás, el faldón cuelga de la cadera: si siguiera a cada muslo se partiría en dos al andar.
+  // El faldón cuelga de la cadera: si siguiera a cada muslo se metería entre las piernas.
   const pelvis = bones.indexOf('pelvis');
   const hang = (w: Soup['skin'][number], share: number): Soup['skin'][number] => {
     let moved = 0;
@@ -77,12 +79,21 @@ export function buildOutfit(body: Soup, m: BodyMetrics, o: Outfit, bones: string
     return moved > 0 ? [[pelvis, moved], ...rest] : w;
   };
 
+  /** Cuánto cae recta la tela: en el faldón, del todo. */
+  const fall = (rest: THREE.Vector3, torso: number) => THREE.MathUtils.lerp(1, torso, THREE.MathUtils.smoothstep(rest.y, m.waist - 0.06, m.waist + 0.1));
+
+  /** La espalda del faldón, lisa. */
+  const iron = (rest: THREE.Vector3) => (1 - THREE.MathUtils.smoothstep(rest.y, m.waist - 0.02, m.waist + 0.06)) * THREE.MathUtils.smoothstep(-rest.z, -m.neck[2] - 0.02, -m.neck[2] + 0.03);
+  /** Dobladillo parejo. */
+  const hem = (p: THREE.Vector3, rest: THREE.Vector3, low: number) => { if (rest.y < low + 0.005) p.y = low; };
+  const shirt = m.waist - (o.outer === 'chaqueta' ? 0.065 : 0.09);
+
   // Camisa
   // Bajo la chaqueta la manga sobra y se asomaría al levantar el brazo.
-  const sleeve = o.outer === 'chaqueta' ? m.shoulderX : o.top === 'camiseta' ? THREE.MathUtils.lerp(m.shoulderX, m.elbowX, 0.62) : m.wristX - 0.03;
+  const sleeve = o.outer === 'chaqueta' ? m.shoulderX - 0.02 : o.top === 'camiseta' ? THREE.MathUtils.lerp(m.shoulderX, m.elbowX, 0.62) : m.wristX - 0.03;
   const collar = neckline(m, 0.92);
   add(
-    (p) => Math.min(p.y - (m.waist - 0.09), sleeve - Math.abs(p.x), collar(p)),
+    (p) => Math.min(p.y - shirt, sleeve - Math.abs(p.x), collar(p)),
     o.topColor, 'tela',
     {
       smooth: 5,
@@ -91,7 +102,11 @@ export function buildOutfit(body: Soup, m: BodyMetrics, o: Outfit, bones: string
         const waist = 1 - THREE.MathUtils.smoothstep(p.y, m.waist - 0.09, m.waist + 0.12);
         return 0.008 + arm * (o.top === 'camiseta' ? 0.012 : 0.004) + waist * 0.014 + fold(p, 52) * 0.0016;
       },
-      shape: (p, rest) => drape(p, rest, 0.01, 0.45),
+      shape: (p, rest) => {
+        drape(p, rest, 0.01 + 0.02 * (1 - THREE.MathUtils.smoothstep(rest.y, m.waist - 0.05, m.waist + 0.08)), fall(rest, 0.6));
+        hem(p, rest, shirt);
+      },
+      iron,
     },
     true,
   );
@@ -118,11 +133,12 @@ export function buildOutfit(body: Soup, m: BodyMetrics, o: Outfit, bones: string
   // Abrigo abierto al frente
   if (o.outer !== 'ninguna') {
     const long = o.outer === 'chaqueta';
+    const tail = m.waist - (long ? 0.09 : 0.03);
     const arm = long ? m.wristX - 0.015 : m.shoulderX + 0.012;
     const neck = neckline(m, long ? 0.82 : 1.05, long ? 0.012 : 0);
     const open: Field = (p) => (p.z > m.neck[2] + 0.06 ? Math.abs(p.x) - 0.022 - Math.max(0, p.y - m.waist) * 0.075 : 1);
     add(
-      (p) => Math.min(p.y - (m.waist - (long ? 0.11 : 0.03)), arm - Math.abs(p.x), neck(p), open(p)),
+      (p) => Math.min(p.y - tail, arm - Math.abs(p.x), neck(p), open(p)),
       o.outerColor, long ? 'tela' : 'cuero',
       {
         smooth: 7,
@@ -133,12 +149,33 @@ export function buildOutfit(body: Soup, m: BodyMetrics, o: Outfit, bones: string
           const fx = Math.abs(p.x) > m.shoulderX ? Math.sin(p.x * 75 + p.z * 30) : fold(p, 40);
           return 0.021 + waist * 0.012 + col * 0.012 + elbow * 0.004 + fx * (0.0018 + elbow * 0.003);
         },
-        shape: (p, rest) => drape(p, rest, 0.022, 0.6),
+        shape: (p, rest) => {
+          drape(p, rest, 0.022 + 0.018 * (1 - THREE.MathUtils.smoothstep(rest.y, m.waist - 0.05, m.waist + 0.08)), fall(rest, 0.65));
+          hem(p, rest, tail);
+        },
+        iron,
+        ironGap: 0.03,
       },
       true,
     );
     // Solo tapa piel que ya cubre la camisa; la abertura no debe borrar nada.
     out[out.length - 1].covers = (p) => (long ? Math.min(arm - Math.abs(p.x), Math.abs(p.x) - sleeve + 0.02) : -1);
+  }
+  if (pack) {
+    // Correas: bajan del hombro y se van bajo el brazo.
+    const mid = (m.waist + m.neck[1]) / 2;
+    const gap = o.outer === 'ninguna' ? 0.019 : 0.036;
+    add(
+      (p) => {
+        const at = m.shoulderX * 0.66;
+        const x = Math.abs(p.x);
+        const over = Math.min(0.019 - Math.abs(x - at), p.y - mid - 0.06, m.neck[1] + 0.04 - p.y);
+        return Math.max(over, Math.min(0.018 - Math.abs(p.y - mid - 0.07 + (x - at) * 1.3), x - at + 0.019, m.shoulderX + 0.03 - x));
+      },
+      '#3a2f24', 'cuero',
+      { subdivide: 2, smooth: 4, offset: () => gap, shape: (p, rest) => drape(p, rest, gap, 0.62) },
+    );
+    out[out.length - 1].covers = () => -1;
   }
   return out;
 }
@@ -280,6 +317,14 @@ export function buildPack(m: BodyMetrics, depth: number): THREE.Group {
   return g;
 }
 
+/** Funda de cuero para la pistola: el cañón (eje Z) entra hasta el guardamonte, y una lengüeta sube al cinturón. */
+export function buildHolster(): THREE.BufferGeometry {
+  return mergeGeometries([
+    new RoundedBoxGeometry(0.046, 0.066, 0.165, 2, 0.014).translate(0, 0.088, 0.105),
+    new RoundedBoxGeometry(0.014, 0.05, 0.13, 2, 0.006).translate(0.024, 0.085, 0),
+  ])!;
+}
+
 /** Carcaj con flechas, al otro lado del morral; solo se ve cuando se carga el arco. */
 export function buildQuiver([x, y, z]: [number, number, number]): THREE.Group {
   const g = new THREE.Group();
@@ -404,6 +449,24 @@ if (vFabric.w < -.5) {
 ${bloody ? BLOOD : ''}`);
   };
   mat.customProgramCacheKey = () => `tela-${bloody}`;
+  return mat;
+}
+
+/** Pelo con mechones: líneas finas que corren de la frente a la nuca. */
+export function hairMaterial(color: string, roughness: number): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ color, roughness, side: THREE.DoubleSide });
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRest;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vRest;\n${NOISE}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+float lock = n3(vec3(vRest.x*420., vRest.y*36., vRest.z*36.))*.6 + n3(vec3(vRest.x*150., vRest.y*16., vRest.z*16.))*.6;
+diffuseColor.rgb = diffuseColor.rgb*(.45 + lock) + smoothstep(.55,.95,lock)*.012;`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + (.6 - lock)*.5, .35, 1.);');
+  };
+  mat.customProgramCacheKey = () => 'pelo';
   return mat;
 }
 

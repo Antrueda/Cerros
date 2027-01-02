@@ -5,8 +5,9 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 import { buildHair, buildOffset, clip, METRICS, shapeFace, shapeFigure, toGeometry, weld, type BodyMetrics } from './bodyGeometry';
 import { buildFungus, buildMask, type NpcLook } from './npc';
 import { distant } from './distant';
-import { addGrime, addLife, buildHat, buildHelmet, buildOutfit, buildPack, buildQuiver, fabricMaterial, hatLine, sewOutfit, WOUNDS, woundable } from './wardrobe';
+import { addGrime, addLife, buildHat, buildHelmet, buildHolster, buildOutfit, buildPack, buildQuiver, fabricMaterial, hairMaterial, hatLine, sewOutfit, WOUNDS, woundable } from './wardrobe';
 import type { Fall } from './falls';
+import { LimpBody, type Walls } from './ragdoll';
 import { GRAB, MANTLE, type ParkourMove } from './parkour';
 import { finisherPose, type Finisher, type Shamble, type Swing } from './combat';
 import type { CharacterProfile, WeaponId } from './types';
@@ -76,8 +77,10 @@ export interface AvatarState {
   recoil?: number | null;
   /** Con qué gesto recibe el golpe. */
   hurt?: 'pecho' | 'cabeza' | 'atras';
-  /** Muerto: cómo cae. */
+  /** Muerto: el empujón con que cae. Sin él usa la animación, de la que sí se puede levantar. */
   fall?: Fall;
+  /** Saca de los muros a un cuerpo que cae. */
+  walls?: Walls;
 }
 
 /** De pie y sin hacer nada; los demás personajes solo cambian lo que usan. */
@@ -150,7 +153,7 @@ export const GRIPS: Partial<Record<WeaponId, GunGrip>> = {
     hold: [0.06, -0.08, 0.38],
     blade: 0.85,
     low: { dir: [0.7, -0.46, 0.55], at: [0.03, -0.21, 0.2], blade: 0.3 },
-    right: { handle: { at: [0, 0.02, -0.03], axis: [0, 0.35, 0.94], half: [0.018, 0.024] }, palm: [-0.9, 0.25, -0.36], thumb: [0, 0.75, 0.66], indexAt: [-0.004, 0.0, 0.055], thumbAt: [0.022, 0.05, 0.012] },
+    right: { handle: { at: [0, 0.02, -0.03], axis: [0, 0.62, 0.78], half: [0.018, 0.024] }, palm: [-0.9, 0.25, -0.36], thumb: [0, 0.85, 0.53], indexAt: [-0.004, 0.0, 0.055], thumbAt: [0.022, 0.05, 0.012] },
     left: { handle: { at: [0, 0.02, 0.33], axis: [0, 0, 1], half: [0.022, 0.024] }, palm: [0.45, -0.9, 0], thumb: [0.5, 0, 0.85] },
   },
   ballesta: {
@@ -390,19 +393,18 @@ function dress(
     return mesh;
   };
   /** Pieza rígida modelada en reposo que sigue a un hueso. */
-  const attach = (bone: string, obj: THREE.Object3D) => {
-    const holder = new THREE.Group();
+  const attach = (bone: string, obj: THREE.Object3D, holder = new THREE.Group()) => {
     holder.matrixAutoUpdate = false;
     holder.matrix.copy(skeleton.boneInverses[names.indexOf(bone)]);
     holder.add(obj);
-    skeleton.bones[names.indexOf(bone)].add(holder);
+    if (!holder.parent) skeleton.bones[names.indexOf(bone)].add(holder);
     obj.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (mesh.isMesh) { mesh.castShadow = true; owned.push(mesh.geometry, mesh.material as THREE.Material); }
     });
   };
 
-  const garments = buildOutfit(soup, m, profile.outfit, names);
+  const garments = buildOutfit(soup, m, profile.outfit, names, !look || Boolean(look.pack));
   // La camisa es siempre la primera prenda.
   const clothes: Parameters<typeof sewOutfit>[0] = garments.map((g, i) => (i ? g : { ...g, pattern: look?.pattern }));
   if (look?.mask) clothes.push({ geometry: buildMask(soup, m), color: look.mask, kind: 'tela' });
@@ -414,7 +416,7 @@ function dress(
   if (hasHat) hairGeo = toGeometry(clip(weld(hairGeo).soup, hatLine(m)));
   // Las trenzas cuelgan libres: no siguen la forma del mentón.
   if (profile.hairStyle !== 'trenzas_afro') moveFace(hairGeo, m, profile.faceShape, look?.face);
-  addSkinned(hairGeo, new THREE.MeshStandardMaterial({ color: profile.hairColor, roughness: /rapado|rizado/.test(profile.hairStyle) ? 0.95 : 0.7, side: THREE.DoubleSide }));
+  addSkinned(hairGeo, hairMaterial(profile.hairColor, /rapado|rizado/.test(profile.hairStyle) ? 0.95 : 0.62));
   if (look?.fungus) {
     const glow = look.fungus === 'jefe';
     addSkinned(
@@ -492,9 +494,18 @@ function dress(
   let back = 0;
   for (const p of soup.pos) if (p.y > m.waist + 0.1 && p.y < m.neck[1] - 0.05 && Math.abs(p.x) < 0.1) back = Math.max(back, -p.z);
   const depth = back + (profile.outfit.outer === 'ninguna' ? 0.01 : 0.022);
-  attach('spine_03', buildPack(m, depth));
+  // Lo de la espalda va junto y se apoya en dos puntos de la piel (ver `carryPack`): la columna se dobla y el morral no.
+  const load = new THREE.Group();
+  load.name = 'espalda';
+  const spots = [m.neck[1] - 0.07, m.waist + 0.06].map((y) => {
+    let best = 0;
+    soup.pos.forEach((p, i) => { if (p.z < m.neck[2] && Math.hypot(p.x, p.y - y) < Math.hypot(soup.pos[best].x, soup.pos[best].y - y)) best = i; });
+    return { at: [0, soup.pos[best].y, soup.pos[best].z], skin: soup.skin[best].map(([j, w]) => [names[j], w]) };
+  });
+  load.userData = { spots, rest: Object.fromEntries(spots.flatMap((s) => s.skin.map(([n]) => [n, skeleton.boneInverses[names.indexOf(n as string)].toArray()]))) };
+  attach('spine_03', buildPack(m, depth), load);
   // Fundas: el eje Z de cada una es el largo del arma.
-  const holster = (name: string, bone: string, at: [number, number, number], along: [number, number, number], up: [number, number, number]) => {
+  const holster = (name: string, bone: string, at: [number, number, number], along: [number, number, number], up: [number, number, number], on?: THREE.Group, sheath?: THREE.Mesh) => {
     const g = new THREE.Group();
     g.name = `funda_${name}`;
     _z.set(...along).normalize();
@@ -502,18 +513,25 @@ function dress(
     _y.crossVectors(_z, _x);
     g.quaternion.setFromRotationMatrix(_m.makeBasis(_x, _y, _z));
     g.position.set(...at);
-    attach(bone, g);
+    if (sheath) g.add(sheath);
+    attach(bone, g, on);
   };
   let hip = 0;
-  for (const p of soup.pos) if (Math.abs(p.y - m.crotch) < 0.06 && Math.abs(p.x) < 0.3) hip = Math.max(hip, Math.abs(p.x));
+  let rear = 0;
+  for (const p of soup.pos) if (Math.abs(p.y - m.crotch - 0.05) < 0.06 && Math.abs(p.x) < 0.3) {
+    hip = Math.max(hip, Math.abs(p.x));
+    // Hacia atrás y a la derecha, donde la mano que cuelga no la tropieza.
+    rear = Math.max(rear, -p.x * 0.8 - p.z * 0.6);
+  }
   const mid = (m.waist + m.neck[1]) / 2;
-  holster('larga', 'spine_03', [-0.185, mid - 0.16, -depth - 0.02], [-0.08, 1, -0.24], [0, 0, -1]);
+  holster('larga', 'spine_03', [-0.168, mid - 0.2, -depth - 0.07], [-0.03, 1, 0.03], [0, 0, -1], load);
   if (look) return owned;
-  holster('arco', 'spine_03', [-0.185, mid - 0.06, -depth - 0.05], [-1, 0, 0], [0, 1, 0]);
+  holster('arco', 'spine_03', [-0.185, mid - 0.06, -depth - 0.05], [-1, 0, 0], [0, 1, 0], load);
   // La de golpe va en el cinturón, a la izquierda: la derecha la alcanza cruzando por delante.
-  holster('golpe', 'pelvis', [hip + 0.045, m.crotch + 0.17, 0.09], [0.12, -0.74, -0.66], [1, 0, 0]);
-  attach('spine_03', buildQuiver([0.185, mid - 0.02, -depth - 0.06]));
-  holster('corta', 'thigh_r', [-hip - 0.012, m.crotch - 0.02, -0.01], [0, -1, 0.05], [0, 0, 1]);
+  holster('golpe', 'pelvis', [hip + 0.05, m.crotch + 0.13, 0.03], [0.16, -0.9, -0.4], [0, 0, 1]);
+  attach('spine_03', buildQuiver([0.185, mid - 0.02, -depth - 0.06]), load);
+  const leather = new THREE.Mesh(buildHolster(), new THREE.MeshStandardMaterial({ color: 0x3a2619, roughness: 0.7 }));
+  holster('corta', 'pelvis', [-0.8 * (rear + 0.034), m.crotch + 0.09, -0.6 * (rear + 0.034)], [-0.1, -1, 0.12], [0.6, 0, 0.8], undefined, leather);
   return owned;
 }
 
@@ -561,7 +579,7 @@ export function loadNpc(look: NpcLook): Promise<() => PlayerAvatar> {
           // clone() repite el esqueleto en cada malla; con uno basta.
           if (skeleton) { mesh.skeleton.dispose(); mesh.skeleton = skeleton; } else skeleton = mesh.skeleton;
           mesh.frustumCulled = true;
-          mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 2);
+          mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 3);
         });
         // Los materiales no se liberan: Three.js volvería a compilar el sombreador en la siguiente aparición.
         const avatar = new PlayerAvatar(copy, rig, look.profile, [], look.infected, CARBINE);
@@ -602,7 +620,10 @@ export class PlayerAvatar {
   /** Heridas pintadas en piel y ropa (ver `woundable`). */
   wounds: THREE.Vector4[] = [];
   private nextWound = 0;
-  private fallT = 0;
+  private limp: LimpBody | null = null;
+  /** Cómo estaba el esqueleto antes de caer, para poder levantarse. */
+  private upright: Array<{ b: THREE.Object3D; p: THREE.Vector3; q: THREE.Quaternion }> = [];
+  private loose: { at: THREE.Vector3; q: THREE.Quaternion; v: THREE.Vector3 } | null = null;
   /** La izquierda suelta la pistola al moverse, y cualquier arma al cambiarla. */
   private leftHold = 1;
   private gunDir = new THREE.Vector3(0, 0, 1);
@@ -623,8 +644,9 @@ export class PlayerAvatar {
     this.height = profile.heightCm / 100 / METRICS[profile.body].height;
     model.traverse((o) => { this.bones[o.name] ??= o; if (/_Eye(s|lashes|brows)$/.test(o.name)) this.faceBits.push(o); });
     if (infected) for (const [n, q] of rig.claw) this.bones[n].quaternion.copy(q);
+    this.load = model.getObjectByName('espalda');
     this.mixer = new THREE.AnimationMixer(model);
-    for (const n of ['pelvis', 'spine_01', 'spine_02', 'spine_03', 'Head', ...['upperarm', 'lowerarm', 'hand', 'thigh', 'calf', 'foot'].flatMap((b) => [`${b}_l`, `${b}_r`])]) {
+    for (const n of ['pelvis', 'spine_01', 'spine_02', 'spine_03', 'neck_01', 'Head', ...['upperarm', 'lowerarm', 'hand', 'thigh', 'calf', 'foot'].flatMap((b) => [`${b}_l`, `${b}_r`])]) {
       this.posed.push([this.bones[n], this.bones[n].quaternion.clone()]);
     }
     const idle = infected ? 'Zombie_Idle_Loop' : 'Idle_Loop';
@@ -743,6 +765,10 @@ export class PlayerAvatar {
   /** Del 0 al 1: la pierna buena va en el aire y el peso cae en la mala. */
   private hobble = 0;
   private bandage: THREE.Mesh | null = null;
+  /** Cuánto se corrige la guardia del clip, y cuánto lleva quieto. */
+  private ease = 1;
+  private still = 1;
+  private load: THREE.Object3D | undefined;
 
   private scrub(layer: 'lower' | 'upper', name: string, t: number, from = 0, to = 1) {
     const action = this.play(layer, name, 0.08, 0);
@@ -750,6 +776,11 @@ export class PlayerAvatar {
   }
 
   update(dt: number, s: AvatarState, mount?: THREE.Object3D) {
+    if (s.dead && s.fall) return this.collapse(dt, s as AvatarState & { fall: Fall }, mount);
+    if (this.limp) {
+      for (const { b, p, q } of this.upright) { b.position.copy(p); b.quaternion.copy(q); }
+      this.limp = this.loose = null;
+    }
     const damp = THREE.MathUtils.damp;
     const ranged = s.weapon === 'shotgun' ? this.longGun : GRIPS[s.weapon];
     const gait = pickGait(s.vx, s.vz, s.yaw, s.crouching, s.sprinting, Math.abs(s.slope ?? 0) > 0.12);
@@ -762,21 +793,11 @@ export class PlayerAvatar {
     this.slideExit = s.slide !== null ? 0 : Math.min(1, this.slideExit + dt / 0.26);
     if (!s.air) this.leap = null;
     if (s.dead) {
-      this.fallT += dt;
-      const f = s.fall;
-      if (f?.kind === 'bruces') {
-        const t = Math.min(1, this.fallT / 0.55);
-        // De rodillas no hay vuelo: el cuerpo va derecho al piso.
-        if (f.low) both((l) => { const a = this.play(l, 'Roll', 0.42, 0); a.time = a.getClip().duration * 0.19; });
-        else both((l) => this.scrub(l, 'Roll', t * t, 0, 0.19));
-      } else {
-        both((l) => {
-          const a = this.play(l, f?.kind === 'vuela' ? 'Hit_Knockback' : 'Death01', 0.1, f?.kind === 'vuela' ? 1.15 : 0.95 + (f?.seed ?? 0.5) * 0.35);
-          a.setLoop(THREE.LoopOnce, 1);
-          a.clampWhenFinished = true;
-        });
-      }
-      if (f) yaw = f.yaw - s.yaw;
+      both((l) => {
+        const c = this.play(l, 'Death01', 0.1);
+        c.setLoop(THREE.LoopOnce, 1);
+        c.clampWhenFinished = true;
+      });
       gunGoal = 0;
     } else if (s.victim) {
       const { kind, t } = s.victim;
@@ -899,7 +920,7 @@ export class PlayerAvatar {
     this.stride = damp(this.stride, gait.stride, 10, dt);
     this.leftHold = damp(this.leftHold, s.swap || (s.weapon === 'pistol' && !s.gunRaised && Math.hypot(s.vx, s.vz) > 3) ? 0 : 1, 14, dt);
     this.lean = damp(this.lean, lean, 12, dt);
-    this.bodyYaw = s.dead && s.fall ? damp(this.bodyYaw, Math.atan2(Math.sin(yaw), Math.cos(yaw)), 9, dt) : s.roll ? Math.atan2(Math.sin(yaw), Math.cos(yaw)) : damp(this.bodyYaw, yaw, 16, dt);
+    this.bodyYaw = s.roll ? Math.atan2(Math.sin(yaw), Math.cos(yaw)) : damp(this.bodyYaw, yaw, 16, dt);
     this.clock += dt;
     this.sway(s, dt);
     this.root.rotation.set(0, this.bodyYaw, this.lean + this.tilt.side);
@@ -923,6 +944,10 @@ export class PlayerAvatar {
     const afoot = s.grounded && !s.dead && !s.roll && s.slide === null && !s.zipline && s.vault === null && s.wallRunSide === 0 && !s.step;
     if (s.shamble && s.ground && afoot && !s.vault && !s.victim && s.recoil == null) this.shuffle(s.shamble, Math.hypot(s.vx, s.vz), dt);
     if (s.step && !s.dead) this.sidestep(s.step);
+    const calm = afoot && !s.infected && !s.crouching && !s.air && !s.land && !s.windup && !s.victim && !s.finish && !s.kneel && !s.doing && !s.swing && s.melee === null && !s.guarding && s.recoil == null && s.stagger == null && s.stumble == null && s.act?.kind !== 'lanzar';
+    this.ease = damp(this.ease, calm ? 1 : 0, 10, dt);
+    this.still = damp(this.still, calm && Math.hypot(s.vx, s.vz) < 0.3 ? 1 : 0, 8, dt);
+    if (this.ease > 0.02) this.relax(this.ease, this.still);
     this.plantFeet(afoot ? s.ground : undefined, dt);
     if (afoot && s.slope) {
       // Al subir el pecho va adelante; al bajar, un poco atrás.
@@ -937,8 +962,6 @@ export class PlayerAvatar {
     if (this.trip > 0.02) this.stagger(this.trip);
     const act = s.dead || s.finish || s.vault || s.zipline || s.roll ? null : s.act ?? null;
     if (act?.kind === 'recoger') this.stoop(act, s.grounded && !s.crouching && Math.hypot(s.vx, s.vz) < 1);
-
-    if (s.dead && s.fall) this.settle(s.fall);
 
     if (this.jolt.t < 0.5) {
       this.jolt.t += dt;
@@ -980,6 +1003,8 @@ export class PlayerAvatar {
     if (act?.kind === 'curar') this.wrapArm(act.t);
     if (s.zipline) this.hangFrom(s.zipline);
 
+    this.carryPack();
+
     const free = !s.dead && s.stagger == null && s.recoil == null && !s.roll && s.vault === null && s.slide === null && !s.kneel && !s.victim && !s.finish && !s.doing && !act && s.stumble == null;
     this.gaze = damp(this.gaze, free ? (s.infected ? 0.7 : 0.55 + 0.35 * this.aimBlend) : 0, 10, dt);
     if (this.gaze > 0.02) {
@@ -1001,6 +1026,54 @@ export class PlayerAvatar {
     const clamp = THREE.MathUtils.clamp;
     this.tilt.ahead = THREE.MathUtils.damp(this.tilt.ahead, clamp((ax * sin + az * cos) * k, -0.17, 0.13), 9, dt);
     this.tilt.side = THREE.MathUtils.damp(this.tilt.side, clamp(-(ax * cos - az * sin) * k, -0.15, 0.15), 9, dt);
+  }
+
+  /** Los clips son de un maniquí en guardia: cuello echado adelante, brazos pegados y pies muy abiertos. */
+  private relax(w: number, still: number) {
+    const B = this.bones;
+    const facing = this.root.getWorldQuaternion(new THREE.Quaternion());
+    const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(facing);
+    const left = new THREE.Vector3(1, 0, 0).applyQuaternion(facing);
+    rotateWorld(B.neck_01, _q.setFromAxisAngle(left, -0.17 * w));
+    rotateWorld(B.upperarm_r, _q.setFromAxisAngle(fwd, -0.13 * w));
+    rotateWorld(B.upperarm_l, _q.setFromAxisAngle(fwd, 0.07 * w));
+    if (still < 0.02) return;
+    const hip = B.pelvis.getWorldPosition(new THREE.Vector3());
+    const feet = (['l', 'r'] as const).map((side) => ({ side, at: B[`foot_${side}`].getWorldPosition(new THREE.Vector3()), turn: B[`foot_${side}`].getWorldQuaternion(new THREE.Quaternion()) }));
+    this.root.position.y += 0.025 * still;
+    this.root.updateWorldMatrix(false, true);
+    for (const f of feet) {
+      const off = f.at.clone().sub(hip);
+      f.at.addScaledVector(left, off.dot(left) * -0.42 * still).addScaledVector(fwd, off.dot(fwd) * -0.35 * still);
+      this.reach('leg', f.side, f.at, fwd.clone().addScaledVector(left, f.side === 'l' ? 0.2 : -0.2));
+      this.turnHand(B[`foot_${f.side}`], f.turn, 1);
+    }
+  }
+
+  /** Morral y arma larga siguen la línea de la espalda, del hombro a la cintura. */
+  private carryPack() {
+    const load = this.load;
+    if (!load) return;
+    const { spots, rest } = load.userData as { spots: Array<{ at: number[]; skin: Array<[string, number]> }>; rest: Record<string, number[]> };
+    const now = spots.map(({ at, skin }) => {
+      const sum = new THREE.Vector3();
+      for (const [n, w] of skin) sum.addScaledVector(_a.fromArray(at).applyMatrix4(_m.fromArray(rest[n])).applyMatrix4(this.bones[n].matrixWorld), w);
+      return sum;
+    });
+    const was = spots.map(({ at }) => new THREE.Vector3().fromArray(at));
+    const basis = (up: THREE.Vector3, side: THREE.Vector3) => {
+      const y = up.clone().normalize();
+      const x = side.addScaledVector(y, -side.dot(y)).normalize();
+      return new THREE.Matrix4().makeBasis(x, y, new THREE.Vector3().crossVectors(x, y));
+    };
+    const spine = this.bones.spine_03;
+    const side = new THREE.Vector3(1, 0, 0).transformDirection(_m.fromArray(rest.spine_03 ?? Object.values(rest)[0])).transformDirection((rest.spine_03 ? spine : this.bones[Object.keys(rest)[0]]).matrixWorld);
+    const turn = basis(now[0].clone().sub(now[1]), side).multiply(basis(was[0].clone().sub(was[1]), new THREE.Vector3(1, 0, 0)).transpose());
+    const size = this.root.getWorldScale(_c).x;
+    const mid = was[0].add(was[1]).multiplyScalar(0.5);
+    load.matrix.copy(turn).scale(_c.setScalar(size)).setPosition(now[0].add(now[1]).multiplyScalar(0.5).sub(mid.multiplyScalar(size).applyMatrix4(turn)));
+    load.matrix.premultiply(_m.copy(spine.matrixWorld).invert());
+    load.updateMatrixWorld(true);
   }
 
   /** Baja el cuerpo sin mover los pies: las rodillas reciben el peso. */
@@ -1273,29 +1346,32 @@ export class PlayerAvatar {
     else if (f.hold === 'cuello') this.reach('arm', 'l', at.addScaledVector(left, -0.1).addScaledVector(fwd, 0.13), left.clone().addScaledVector(fwd, 0.5), w);
   }
 
-  /** Postura final de un cuerpo: brazos, piernas y cabeza distintos en cada caída, y apoyado en el piso. */
-  private settle(f: Fall) {
-    const B = this.bones;
-    const k = f.low ? THREE.MathUtils.smoothstep(this.fallT, 0, 0.4) : THREE.MathUtils.smoothstep(this.fallT, 0.35, 1.1);
-    const r = (n: number) => Math.sin(f.seed * 97 + n * 2.4);
-    const turn = (bone: THREE.Object3D, axis: THREE.Vector3, a: number) => rotateWorld(bone, new THREE.Quaternion().setFromAxisAngle(axis, a * k));
-    // Girar sobre el eje vertical no despega nada del piso.
-    turn(B.upperarm_l, UP, r(1) * 0.7);
-    turn(B.upperarm_r, UP, r(2) * 0.7);
-    turn(B.lowerarm_l, UP, r(3) * 0.6);
-    turn(B.lowerarm_r, UP, r(4) * 0.6);
-    turn(B.thigh_l, UP, 0.12 + r(5) * 0.2);
-    turn(B.thigh_r, UP, -0.12 + r(6) * 0.2);
-    _x.set(0, 1, 0).applyQuaternion(B.Head.getWorldQuaternion(_q));
-    turn(B.Head, _x.clone(), r(7) * 0.9);
-    if (f.kind !== 'bruces') return;
-    const base = this.root.getWorldPosition(_a).y;
-    let low = Infinity;
-    for (const [n, radius] of [['pelvis', 0.11], ['spine_03', 0.12], ['Head', 0.05], ['calf_l', 0.06], ['calf_r', 0.06], ['foot_l', 0.05], ['foot_r', 0.05]] as const) {
-      low = Math.min(low, B[n].getWorldPosition(_b).y - radius * this.height - base);
+  /** Sin fuerza: la caída manda sobre todo el esqueleto hasta que se levante. */
+  private collapse(dt: number, s: AvatarState & { fall: Fall }, mount?: THREE.Object3D) {
+    const ground = s.ground ?? (() => this.root.parent!.getWorldPosition(_a).y);
+    if (!this.limp) {
+      this.upright = Object.values(this.bones).map((b) => ({ b, p: b.position.clone(), q: b.quaternion.clone() }));
+      this.limp = new LimpBody(this.bones, this.root.getWorldScale(_a).x, s.fall, { x: s.vx, z: s.vz });
+      if (this.load) this.limp.doll.hump = 0.16;
+      if (mount) {
+        const push = 0.8 + 2 * s.fall.power;
+        this.loose = { at: mount.getWorldPosition(new THREE.Vector3()), q: mount.getWorldQuaternion(new THREE.Quaternion()), v: new THREE.Vector3(s.vx + s.fall.x * push, 0.6, s.vz + s.fall.z * push) };
+      }
     }
-    this.root.position.y -= (low * k) / (this.root.parent?.getWorldScale(_c).y ?? 1);
-    this.root.updateWorldMatrix(false, true);
+    if (!this.limp.doll.asleep) {
+      this.limp.update(dt, ground, s.walls);
+      this.carryPack();
+    }
+    const gun = this.loose;
+    if (!gun || !mount) return;
+    // El arma se suelta y queda acostada en el piso.
+    gun.v.y -= 9.8 * dt;
+    gun.at.addScaledVector(gun.v, dt);
+    const floor = ground(gun.at.x, gun.at.z, gun.at.y) + 0.03;
+    _z.set(0, 0, 1).applyQuaternion(gun.q).setY(0).normalize();
+    gun.q.slerp(_q.setFromRotationMatrix(_m.makeBasis(UP, _y.crossVectors(_z, UP), _z)), 1 - Math.exp(-9 * dt));
+    if (gun.at.y < floor) { gun.at.y = floor; gun.v.multiplyScalar(Math.exp(-14 * dt)).setY(0); }
+    this.placeMount(mount, gun.at, gun.q);
   }
 
   /** La mano sobre ese mango; se calcula una vez por cuerpo. Sin `grip` es un puño cerrado sobre una barra. */

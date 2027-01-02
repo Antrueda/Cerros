@@ -134,7 +134,7 @@ import { LightPool } from './lights';
 import { buildRefuge, zoneObstacles, type RefugeVisual } from './refuge';
 import { pickAmbience } from './ambience';
 import { Blood } from './blood';
-import { pickFall, type Fall } from './falls';
+import { finisherFall, type Fall } from './falls';
 import { DODGES, FINISHERS, finisherSecs, isBlade, pickDodge, pickShamble, PUNCHES, swingContact, swingPose, SWINGS, type DodgeKind, type Finisher, type Shamble, type Swing } from './combat';
 import { People } from './people';
 import { LEAP_WARNING, leapAt, planLeap, type Leap } from './trepador';
@@ -3928,13 +3928,12 @@ export class CerrosGameEngine {
     if (e.state !== 'dead' && s.t >= s.f.kill) {
       const had = e.hp;
       this.damageEnemy(e, e.type === 'bruto' ? 160 : 999, true, true, 'FIN');
-      if ((e.state as EnemyAIState) === 'dead') e.fall = { kind: s.f.fall, yaw: e.yaw, seed: e.fall?.seed ?? 0, low: s.f.victim === 'rodillas' };
+      if ((e.state as EnemyAIState) === 'dead') e.fall = finisherFall(s.f.fall, dir, e.yaw);
       else {
         e.state = 'stagger';
         e.dazed = true;
         e.stateTimer = 0.7;
       }
-      if (!s.f.choke && s.f.fall === 'vuela') { e.shoveX = dir.x * 4.5; e.shoveZ = dir.z * 4.5; }
       this.tell(e, { dmg: had - e.hp, crit: true, fall: e.fall, ...(e.hp > 0 && { stun: 0.7, dazed: true }) });
       this.execTarget = null;
       s.done = true;
@@ -4344,7 +4343,11 @@ export class CerrosGameEngine {
     e.shoveZ = dirZ * speed;
     // La sacudida va con el arma: de lado y hacia atrás.
     e.avatar?.flinch(dirX - dirZ * side * 0.8, dirZ + dirX * side * 0.8, (0.35 + 0.5 * power) * Math.sqrt(weight));
-    if (e.state === 'dead') e.fall = pickFall({ x: dirX, z: dirZ }, e.yaw, power, e.fall?.seed ?? 0);
+    if (e.state === 'dead') {
+      e.fall = { x: dirX, z: dirZ, power: power * weight };
+      // Al cuerpo lo mueve su propia caída.
+      if (e.avatar) e.shoveX = e.shoveZ = 0;
+    }
     const hue = BLOOD[e.type === 'saqueador' ? 'vivo' : 'infectado'];
     if (e.avatar) {
       if (at.length) for (const p of at) e.avatar.wound(_v3.set(p.x, p.y, p.z), 0.055 + 0.035 * power);
@@ -4692,7 +4695,7 @@ export class CerrosGameEngine {
       e.koTimer = e.avatar ? 14 : 0.48;
       // Sin golpe que lo empuje cae hacia el lado contrario de quien juega; `strike` lo corrige si lo hubo.
       const away = Math.hypot(e.x - this.px, e.z - this.pz) || 1;
-      e.fall = pickFall({ x: (e.x - this.px) / away, z: (e.z - this.pz) / away }, e.yaw, 0.2, Math.random());
+      e.fall = { x: (e.x - this.px) / away, z: (e.z - this.pz) / away, power: 0.15 };
       const fallen = this.enemies.filter((o) => o.state === 'dead' && o.avatar && o.koTimer > 0.8);
       if (fallen.length > 7) fallen.sort((a, b) => a.koTimer - b.koTimer)[0].koTimer = 0.8;
       e.rig.telegraphMesh.visible = false;
@@ -6113,7 +6116,8 @@ export class CerrosGameEngine {
       infected: e.type !== 'saqueador',
       slope: e.track.slope,
       // De lejos no se nota dónde pisan.
-      ground: flat < 25 ? this.footing : undefined,
+      ground: flat < 25 || e.state === 'dead' ? this.footing : undefined,
+      walls: this.walls,
       vx: e.track.vx,
       vz: e.track.vz,
       yaw: e.yaw,
@@ -6180,6 +6184,15 @@ export class CerrosGameEngine {
   /** Dónde apoya cada pie, sin contar lo que queda más arriba de la rodilla. */
   private footing = (x: number, z: number, y: number) => floorUnder(x, z, y + 0.5, this.activeObstacles);
 
+  private walls = (x: number, z: number, y: number, r: number) => resolveCircleAABB(x, z, y, r, this.activeObstacles);
+
+  /** Cómo cae quien juega: empujado por quien tenga encima o, si no hay nadie, de espaldas. */
+  private myFall(): Fall {
+    const near = this.enemies.filter((e) => e.state !== 'dead').map((e) => ({ x: this.px - e.x, z: this.pz - e.z, d: Math.hypot(this.px - e.x, this.pz - e.z) })).sort((a, b) => a.d - b.d)[0];
+    if (near && near.d > 0.1 && near.d < 4) return { x: near.x / near.d, z: near.z / near.d, power: 0.35 };
+    return { x: -Math.sin(this.pYaw), z: -Math.cos(this.pYaw), power: 0.05 };
+  }
+
   private neckAt = new THREE.Vector3();
   /** El cuello de quien se remata; ya suelto, queda donde estaba. */
   private victimNeck() {
@@ -6207,6 +6220,9 @@ export class CerrosGameEngine {
       sprinting: this.isSprinting && this.isMoving,
       guarding: this.isGuarding || this.parryTimer > 0,
       dead: this.hp <= 0,
+      // Con alguien que pueda levantarlo usa la animación.
+      fall: this.hp <= 0 && !this.mateHere ? (this.pose.fall ?? this.myFall()) : undefined,
+      walls: this.walls,
       gunRaised: raised && this.reloadTimer <= 0,
       gunDir: raised && this.reloadTimer <= 0 ? this.getAimDir() : viewDir(this.pYaw + Math.PI, 0.6),
       reload: this.reloadTimer > 0 ? 1 - this.reloadTimer / getWeaponReloadDuration(this.weapon) : null,
@@ -6512,7 +6528,7 @@ export class CerrosGameEngine {
         e.koTimer -= dt;
         if (e.avatar) {
           // Ya quieto en el piso no hace falta volver a calcularlo.
-          if (e.koTimer > 11 || Math.abs(e.shoveX) + Math.abs(e.shoveZ) > 0.05) this.poseEnemy(e, dt);
+          if (e.koTimer > 9.5) this.poseEnemy(e, dt);
           if (e.koTimer <= 12.9 && e.koTimer + dt > 12.9) {
             const [hx, hz] = e.avatar.chest();
             gameAudio.bodyFall(e.type === 'bruto' || e.type === 'jefe');
@@ -7247,7 +7263,7 @@ export class CerrosGameEngine {
     return {
       run: this.run, area: this.district.id, live: IN_GAME.includes(this.screen) && !this.traveling,
       x: this.px, y: this.py, z: this.pz, yaw: this.pYaw, hp: this.hp, max: this.maxHp, down: this.down,
-      pose: { ...this.pose, act, ground: undefined },
+      pose: { ...this.pose, act, ground: undefined, walls: undefined },
       held: this.inHand(), loadout: this.loadout, mods: this.inventory.weaponMods, level: this.inventory.meleeLevel,
       band: this.simTime < this.bandageUntil ? 1 : 0,
       beam: this.flashlightCone.visible ? this.getAimDir() : null,

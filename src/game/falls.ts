@@ -1,19 +1,15 @@
-/** Cómo cae un cuerpo: se desploma, sale despedido o se va de bruces. */
+/** Cómo suelta un remate a la víctima: se desploma, sale despedida o se va de bruces. */
 export type FallKind = 'desploma' | 'vuela' | 'bruces';
+
+/** Empujón con que cae un cuerpo: hacia dónde (mundo) y qué tan fuerte, de 0 a 1. El resto lo hace `Ragdoll`. */
 export interface Fall {
-  kind: FallKind;
-  /** Hacia dónde queda mirando (mundo). */
-  yaw: number;
-  /** 0..1: cambia la postura final para que no haya dos iguales. */
-  seed: number;
-  /** Ya estaba de rodillas: cae desde ahí. */
-  low?: boolean;
+  x: number;
+  z: number;
+  power: number;
 }
 
-/** El cuerpo cae hacia donde lo empuja el golpe. `dir`: sentido del golpe; `yaw`: hacia dónde miraba. */
-export function pickFall(dir: { x: number; z: number }, yaw: number, power: number, seed: number): Fall {
-  const fromBehind = dir.x * Math.sin(yaw) + dir.z * Math.cos(yaw) > 0.25;
-  const along = Math.atan2(dir.x, dir.z);
-  if (fromBehind) return { kind: 'bruces', yaw: along, seed };
-  return { kind: power >= 0.75 ? 'vuela' : 'desploma', yaw: along + Math.PI, seed };
+/** `dir`: hacia dónde mira quien remata; `yaw`: hacia dónde mira la víctima. */
+export function finisherFall(kind: FallKind, dir: { x: number; z: number }, yaw: number): Fall {
+  if (kind === 'bruces') return { x: Math.sin(yaw), z: Math.cos(yaw), power: 0.1 };
+  return { x: dir.x, z: dir.z, power: kind === 'vuela' ? 0.9 : 0.05 };
 }

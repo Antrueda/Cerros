@@ -55,21 +55,22 @@ function buildWeaponMeshes(): { weapons: Record<WeaponId, THREE.Group>; modMeshe
 
   // 1. Machete + reinforcement mod
   const machete = new THREE.Group();
-  const mHandle = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.19, 0.042), tapeMat);
+  const mHandle = new THREE.Mesh(new THREE.CapsuleGeometry(0.021, 0.13, 4, 10).scale(1.25, 1, 0.85), woodMat);
   mHandle.position.y = 0.05;
-  const mGuard = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.025, 0.055), darkMetal);
-  mGuard.position.y = 0.145;
-  const mBlade = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.62, 0.014), metalMat);
-  mBlade.position.set(0.008, 0.46, 0);
-  const mTip = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.12, 4), metalMat);
-  mTip.position.set(0.008, 0.81, 0);
-  mTip.rotation.y = Math.PI / 4;
-  const mReinf = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.22, 0.03), brassMat);
-  mReinf.position.set(0.008, 0.35, 0);
+  const mGuard = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.03, 0.03), darkMetal);
+  mGuard.position.y = 0.14;
+  // Hoja de rula: lomo casi recto, filo que se ensancha y punta curva.
+  const outline = new THREE.Shape();
+  outline.moveTo(-0.02, 0).lineTo(-0.023, 0.5).quadraticCurveTo(-0.021, 0.56, 0.006, 0.575).quadraticCurveTo(0.05, 0.555, 0.049, 0.45).quadraticCurveTo(0.04, 0.2, 0.021, 0.03).lineTo(0.021, 0);
+  const mBlade = new THREE.Mesh(new THREE.ExtrudeGeometry(outline, { depth: 0.002, bevelEnabled: true, bevelThickness: 0.0025, bevelSize: 0.004, bevelSegments: 1, curveSegments: 8 }).translate(0, 0, -0.001), metalMat);
+  mBlade.position.y = 0.145;
+  const mReinf = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.1, 0.016), brassMat);
+  mReinf.position.set(0, 0.2, 0);
   mReinf.visible = false;
   meleeReinforcements.push(mReinf);
-  machete.add(mHandle, mGuard, mBlade, mTip, mReinf);
-  machete.rotation.x = Math.PI / 2 - 0.15;
+  machete.add(mHandle, mGuard, mBlade, mReinf);
+  // El filo mira hacia los nudillos.
+  machete.rotation.set(Math.PI / 2 - 0.15, -Math.PI / 2, 0, 'XYZ');
 
   // 2. Varilla de Obra + reinforcement mod
   const varilla = new THREE.Group();

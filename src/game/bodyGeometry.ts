@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BodyBuild, FaceShape, HairStyle } from './types';
 
 /** Medidas en reposo (metros, pose en T, de frente a +Z) de cada cuerpo base. */
@@ -159,7 +159,13 @@ export interface ShellOptions {
   subdivide?: number;
   /** Ajuste final de cada punto ya separado. */
   shape?: (p: THREE.Vector3, rest: THREE.Vector3, n: THREE.Vector3) => void;
+  /** Dónde se plancha la tela al final (0..1), para borrar pliegues del cuerpo que la prenda ya no toca. */
+  iron?: (rest: THREE.Vector3) => number;
+  /** Lo mínimo que queda del cuerpo al plancharla (metros). */
+  ironGap?: number;
 }
+
+const _gap = new THREE.Vector3();
 
 /** Hace una prenda a partir de una zona del cuerpo: la separa, la alisa y le cierra el borde. */
 export function shell(zone: Soup, opt: ShellOptions): THREE.BufferGeometry {
@@ -208,6 +214,20 @@ export function shell(zone: Soup, opt: ShellOptions): THREE.BufferGeometry {
     p.addScaledVector(s.nor[i], Math.max(want - has, want * 0.35));
     opt.shape?.(p, s.pos[i], s.nor[i]);
   });
+  if (opt.iron) {
+    const press = s.pos.map(opt.iron);
+    for (let it = 0; it < 10; it++) {
+      pos = pos.map((p, i) => {
+        const around = rim[i].length ? rim[i] : near[i];
+        if (!(press[i] > 0) || !around.length) return p;
+        const avg = new THREE.Vector3();
+        for (const j of around) avg.add(pos[j]);
+        const flat = p.clone().lerp(avg.divideScalar(around.length), 0.6 * press[i]);
+        // Por fuera de lo que lleve debajo.
+        return flat.addScaledVector(s.nor[i], Math.max(0, (opt.ironGap ?? 0.017) - _gap.subVectors(flat, s.pos[i]).dot(s.nor[i])));
+      });
+    }
+  }
   const out: Soup = { pos, nor: [], skin: [...s.skin], tris: [...s.tris] };
   // Dobladillo hacia adentro para que la tela tenga grosor.
   const inner = new Map<number, number>();
@@ -384,7 +404,10 @@ export function buildHair(body: Soup, m: BodyMetrics, style: HairStyle): THREE.B
   }
   const parts = [shell(scalp, { subdivide: 1, offset: (p) => (style === 'rapado_militar' || style === 'corto_tactico' || style === 'largo_lacio' ? 0.0025 : 0.003 + edge(p) * 0.006 + (style === 'trenzas_afro' ? Math.sin(p.x * 330) * 0.0018 : 0)) })];
   if (style === 'recogido_alto') {
-    const bun = new THREE.IcosahedronGeometry(0.047, 4);
+    // Con vértices compartidos el moño queda liso y no en facetas.
+    const ball = new THREE.IcosahedronGeometry(0.047, 7);
+    ball.deleteAttribute('uv').deleteAttribute('normal');
+    const bun = mergeVertices(ball, 1e-5);
     const v = new THREE.Vector3();
     const pos = bun.attributes.position;
     for (let i = 0; i < pos.count; i++) {
@@ -394,7 +417,6 @@ export function buildHair(body: Soup, m: BodyMetrics, style: HairStyle): THREE.B
     }
     bun.computeVertexNormals();
     bun.translate(crown.x, crown.y - 0.005, crown.z - 0.075);
-    bun.setIndex([...Array(pos.count).keys()]);
     parts.push(rigid(bun));
   }
   if (style === 'trenzas_afro') {
